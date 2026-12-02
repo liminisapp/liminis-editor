@@ -5,15 +5,29 @@
  * `contextMenu`-surfaced annotation kind (ADR-077) — `correction` additionally
  * opens the legacy inline correction panel.
  *
+ * It also opens on a block transclusion (`![[file#^id]]`, #219): the rendered
+ * block is a decorator, so no Lexical text selection ever covers it. There the
+ * target is the embed node itself, and the menu offers "Chat about this…" and
+ * `correction` (resolved only) plus host-registered `transclusionContextMenuItems`.
+ * Annotation kinds other than `correction` are not offered on a transclusion
+ * (ADR-219).
+ *
  * Follows the TableActionsPlugin pattern for attaching to the editor root element,
  * and the DiagramContextMenu pattern for the overlay menu UI.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { OPEN_ANNOTATION_COMPOSER_COMMAND } from './annotationCommands';
-import { $getSelection, $isRangeSelection } from 'lexical';
+import { $getNearestNodeFromDOMNode, $getSelection, $isRangeSelection } from 'lexical';
 import { useCorrectionStore } from '../../stores/correctionStore';
+import { $isTransclusionNode } from './nodes/TransclusionNode';
+import { getTransclusionSnapshot } from './nodes/transclusion-registry';
+import type {
+  TransclusionContextMenuEvent,
+  TransclusionContextMenuItem,
+  TransclusionTarget,
+} from './transclusion-target';
 
 export interface SelectionContextMenuEvent {
   position: { x: number; y: number };
@@ -30,6 +44,17 @@ interface SelectionContextMenuPluginProps {
   onSelectionContextMenu?: (event: SelectionContextMenuEvent) => void;
   /** One entry per configured kind whose `createAffordance.surface` is `contextMenu` (ADR-077). */
   annotationAffordances?: ContextMenuAnnotationAffordance[];
+  /** Host-registered items shown when the menu opens on a transclusion (#219). */
+  transclusionContextMenuItems?: TransclusionContextMenuItem[];
+  /** Fired when the menu opens on a transclusion (#219). */
+  onTransclusionContextMenu?: (event: TransclusionContextMenuEvent) => void;
+}
+
+/** One rendered menu entry. Groups are separated by a divider. */
+interface MenuEntry {
+  key: string;
+  label: string;
+  onSelect: () => void;
 }
 
 // --- Menu overlay component ---
@@ -58,25 +83,12 @@ interface SelectionContextMenuProps {
   visible: boolean;
   x: number;
   y: number;
-  selectedText: string;
-  onChatAboutThis: (() => void) | null;
-  /** One entry per configured kind whose `createAffordance.surface` is `contextMenu`. */
-  annotationAffordances: ContextMenuAnnotationAffordance[];
-  /** Dispatches `OPEN_ANNOTATION_COMPOSER_COMMAND` for the given kind. */
-  onCreateAnnotation: (kind: string) => void;
+  /** Entries in groups; a divider is drawn between non-empty groups. */
+  groups: MenuEntry[][];
   onClose: () => void;
 }
 
-function SelectionContextMenu({
-  visible,
-  x,
-  y,
-  selectedText,
-  onChatAboutThis,
-  annotationAffordances,
-  onCreateAnnotation,
-  onClose,
-}: SelectionContextMenuProps): JSX.Element | null {
+function SelectionContextMenu({ visible, x, y, groups, onClose }: SelectionContextMenuProps): JSX.Element | null {
   const menuRef = useRef<HTMLDivElement>(null);
   const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
 
@@ -111,26 +123,7 @@ function SelectionContextMenu({
     (e.currentTarget as HTMLElement).style.background = entering ? hoverBg : 'transparent';
   };
 
-  const handleAnnotationClick = (kind: string) => {
-    // Every kind on this surface enters the same shared capture path
-    // (ADR-077). `correction` additionally opens the legacy, name-gated
-    // correction panel (Out-of-Scope: this generalizes only the dispatch, not
-    // the panel). The `correction` kind discards its transient mark, so
-    // nothing paints and the panel's visible behaviour is unchanged. A host
-    // that supplies no `onCreateAnnotation` (as liminis-app does not) has no
-    // handler registered for the command, so dispatch is simply a no-op there.
-    //
-    // CAUTION for future hosts: if a host ever configures a kind literally
-    // named `correction` *and* supplies `onCreateAnnotation`, both fire off
-    // this one click — the host's generic create flow and this hardcoded
-    // legacy panel, with no coordination between them. See the caveat on
-    // `AnnotationKindConfig` in `annotations/types.ts`.
-    onCreateAnnotation(kind);
-    if (kind === 'correction') {
-      useCorrectionStore.getState().open({ x, y }, selectedText);
-    }
-    onClose();
-  };
+  const nonEmptyGroups = groups.filter((group) => group.length > 0);
 
   return (
     <div
@@ -159,54 +152,127 @@ function SelectionContextMenu({
         boxShadow: isDark ? '0 4px 12px rgba(0,0,0,0.3)' : '0 4px 12px rgba(0,0,0,0.12)',
       }}
     >
-      {onChatAboutThis && (
-        <button
-          onClick={() => { onChatAboutThis(); onClose(); }}
-          style={{ ...itemStyle, color: textColor }}
-          onMouseEnter={(e) => handleHover(e, true)}
-          onMouseLeave={(e) => handleHover(e, false)}
-        >
-          Chat about this…
-        </button>
-      )}
-      {onChatAboutThis && annotationAffordances.length > 0 && (
-        <hr style={{ margin: '4px 0', border: 'none', borderTop: `1px solid ${borderColor}` }} />
-      )}
-      {annotationAffordances.map(({ kind, label }) => (
-        <button
-          key={kind}
-          onClick={() => handleAnnotationClick(kind)}
-          style={{ ...itemStyle, color: textColor }}
-          onMouseEnter={(e) => handleHover(e, true)}
-          onMouseLeave={(e) => handleHover(e, false)}
-        >
-          {label}
-        </button>
+      {nonEmptyGroups.map((group, groupIndex) => (
+        <Fragment key={groupIndex}>
+          {groupIndex > 0 && (
+            <hr style={{ margin: '4px 0', border: 'none', borderTop: `1px solid ${borderColor}` }} />
+          )}
+          {group.map(({ key, label, onSelect }) => (
+            <button
+              key={key}
+              onClick={() => { onSelect(); onClose(); }}
+              style={{ ...itemStyle, color: textColor }}
+              onMouseEnter={(e) => handleHover(e, true)}
+              onMouseLeave={(e) => handleHover(e, false)}
+            >
+              {label}
+            </button>
+          ))}
+        </Fragment>
       ))}
     </div>
   );
 }
 
+/**
+ * The host-registered items that apply to `target` (#219). An item without
+ * `blockTypes` applies to every transclusion; a scoped item needs a known
+ * block type, so it never shows on an unresolved target (FR-006).
+ */
+export function selectTransclusionItems(
+  items: readonly TransclusionContextMenuItem[],
+  target: TransclusionTarget,
+): TransclusionContextMenuItem[] {
+  return items.filter(
+    (item) =>
+      !item.blockTypes || (target.blockType !== undefined && item.blockTypes.includes(target.blockType)),
+  );
+}
+
 // --- Plugin ---
+
+type MenuState =
+  | { visible: false }
+  | { visible: true; x: number; y: number; kind: 'text'; selectedText: string }
+  | { visible: true; x: number; y: number; kind: 'transclusion'; target: TransclusionTarget };
 
 export function SelectionContextMenuPlugin({
   onSelectionContextMenu,
   annotationAffordances = [],
+  transclusionContextMenuItems,
+  onTransclusionContextMenu,
 }: SelectionContextMenuPluginProps) {
   const [editor] = useLexicalComposerContext();
-  const [menuState, setMenuState] = useState<{
-    visible: boolean;
-    x: number;
-    y: number;
-    selectedText: string;
-  }>({ visible: false, x: 0, y: 0, selectedText: '' });
+  const [menuState, setMenuState] = useState<MenuState>({ visible: false });
+
+  // The contextmenu listener is registered once per editor; it reads the
+  // current props through this ref instead of re-subscribing.
+  const latest = useRef({
+    onSelectionContextMenu,
+    annotationAffordances,
+    transclusionContextMenuItems,
+    onTransclusionContextMenu,
+  });
+  latest.current = {
+    onSelectionContextMenu,
+    annotationAffordances,
+    transclusionContextMenuItems,
+    onTransclusionContextMenu,
+  };
 
   const close = useCallback(() => {
-    setMenuState((prev) => ({ ...prev, visible: false }));
+    setMenuState({ visible: false });
   }, []);
 
   useEffect(() => {
+    /** Built-in entries on a transclusion: Chat and `correction`, resolved only. */
+    const hasBuiltIns = (target: TransclusionTarget): boolean => {
+      const { onSelectionContextMenu: chat, annotationAffordances: affordances } = latest.current;
+      const hasText = !!target.resolvedText?.trim();
+      return hasText && (!!chat || affordances.some((a) => a.kind === 'correction'));
+    };
+
+    const handleTransclusionContextMenu = (e: MouseEvent): boolean => {
+      const origin = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement;
+      const wrapper = origin?.closest('.editor-transclusion');
+      if (!wrapper) return false;
+
+      let handled = false;
+      editor.getEditorState().read(() => {
+        const node = $getNearestNodeFromDOMNode(wrapper);
+        if (!$isTransclusionNode(node)) return;
+
+        const nodeKey = node.getKey();
+        const snapshot = getTransclusionSnapshot(editor, nodeKey);
+        const target: TransclusionTarget = {
+          kind: 'transclusion',
+          file: node.getFile(),
+          blockId: node.getBlockId(),
+          nodeKey,
+          ...(snapshot?.kind === 'resolved'
+            ? { resolvedText: snapshot.plainText ?? '', blockType: snapshot.blockType }
+            : {}),
+        };
+
+        // The transclusion wins over any text selection elsewhere, and the
+        // native menu stays when there is nothing to offer (FR-012).
+        handled = true;
+        const hostItems = selectTransclusionItems(latest.current.transclusionContextMenuItems ?? [], target);
+        if (!hasBuiltIns(target) && hostItems.length === 0) return;
+
+        e.preventDefault();
+        setMenuState({ visible: true, x: e.clientX, y: e.clientY, kind: 'transclusion', target });
+        latest.current.onTransclusionContextMenu?.({
+          position: { x: e.clientX, y: e.clientY },
+          target,
+        });
+      });
+      return handled;
+    };
+
     const handleContextMenu = (e: MouseEvent) => {
+      if (handleTransclusionContextMenu(e)) return;
+
       editor.getEditorState().read(() => {
         const selection = $getSelection();
         if (!$isRangeSelection(selection) || selection.isCollapsed()) return;
@@ -220,6 +286,7 @@ export function SelectionContextMenuPlugin({
           visible: true,
           x: e.clientX,
           y: e.clientY,
+          kind: 'text',
           selectedText,
         });
       });
@@ -245,25 +312,80 @@ export function SelectionContextMenuPlugin({
     [editor]
   );
 
-  const handleChatAboutThis = useCallback(() => {
-    if (onSelectionContextMenu && menuState.selectedText) {
-      onSelectionContextMenu({
-        position: { x: menuState.x, y: menuState.y },
-        selectedText: menuState.selectedText,
-      });
-    }
-  }, [onSelectionContextMenu, menuState]);
+  if (!menuState.visible) {
+    return <SelectionContextMenu visible={false} x={0} y={0} groups={[]} onClose={close} />;
+  }
 
-  return (
-    <SelectionContextMenu
-      visible={menuState.visible}
-      x={menuState.x}
-      y={menuState.y}
-      selectedText={menuState.selectedText}
-      onChatAboutThis={onSelectionContextMenu ? handleChatAboutThis : null}
-      annotationAffordances={annotationAffordances}
-      onCreateAnnotation={dispatchCreateAnnotation}
-      onClose={close}
-    />
-  );
+  const { x, y } = menuState;
+  const chat = (selectedText: string): MenuEntry[] =>
+    onSelectionContextMenu
+      ? [
+          {
+            key: 'chat',
+            label: 'Chat about this…',
+            onSelect: () => {
+              if (selectedText) onSelectionContextMenu({ position: { x, y }, selectedText });
+            },
+          },
+        ]
+      : [];
+
+  let groups: MenuEntry[][];
+  if (menuState.kind === 'text') {
+    const { selectedText } = menuState;
+    groups = [
+      chat(selectedText),
+      annotationAffordances.map(({ kind, label }) => ({
+        key: kind,
+        label,
+        // Every kind on this surface enters the same shared capture path
+        // (ADR-077). `correction` additionally opens the legacy, name-gated
+        // correction panel (Out-of-Scope: this generalizes only the dispatch,
+        // not the panel). The `correction` kind discards its transient mark,
+        // so nothing paints and the panel's visible behaviour is unchanged. A
+        // host that supplies no `onCreateAnnotation` (as liminis-app does not)
+        // has no handler registered for the command, so dispatch is simply a
+        // no-op there.
+        //
+        // CAUTION for future hosts: if a host ever configures a kind literally
+        // named `correction` *and* supplies `onCreateAnnotation`, both fire
+        // off this one click — the host's generic create flow and this
+        // hardcoded legacy panel, with no coordination between them. See the
+        // caveat on `AnnotationKindConfig` in `annotations/types.ts`.
+        onSelect: () => {
+          dispatchCreateAnnotation(kind);
+          if (kind === 'correction') {
+            useCorrectionStore.getState().open({ x, y }, selectedText);
+          }
+        },
+      })),
+    ];
+  } else {
+    const { target } = menuState;
+    const resolvedText = target.resolvedText?.trim() ? target.resolvedText : '';
+    const correction = resolvedText
+      ? annotationAffordances.filter((a) => a.kind === 'correction')
+      : [];
+    groups = [
+      [
+        ...chat(resolvedText),
+        // `correction` opens the legacy panel only. It deliberately does not
+        // dispatch the annotation command: there is no text selection to
+        // capture here, and `AnnotationPlugin` would pick up a stale one
+        // elsewhere in the document (ADR-219).
+        ...correction.map(({ kind, label }) => ({
+          key: kind,
+          label,
+          onSelect: () => useCorrectionStore.getState().open({ x, y }, resolvedText),
+        })),
+      ],
+      selectTransclusionItems(transclusionContextMenuItems ?? [], target).map((item) => ({
+        key: `host:${item.id}`,
+        label: item.label,
+        onSelect: () => item.onSelect(target),
+      })),
+    ];
+  }
+
+  return <SelectionContextMenu visible x={x} y={y} groups={groups} onClose={close} />;
 }
