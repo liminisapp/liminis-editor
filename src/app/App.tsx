@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useRef, type MutableRefObject } from 'react';
 import { Editor } from './editor';
 import type { SelectionContextMenuEvent } from './editor/SelectionContextMenuPlugin';
+import type { TransclusionContextMenuEvent, TransclusionContextMenuItem } from './editor/transclusion-target';
 import type { SweepFn } from './editor/AmbientCorrectionPlugin';
 import type { AnnotationCreateEvent } from './editor/AnnotationPlugin';
 import type { Annotation, AnnotationEditorHandle, AnnotationKindConfigs } from '../annotations/types';
@@ -79,6 +80,10 @@ interface AppProps {
   wikiLinkPromotion?: WikiLinkPromotionMode;
   /** Called when user right-clicks a text selection and chooses a context menu action */
   onSelectionContextMenu?: (event: SelectionContextMenuEvent) => void;
+  /** Host-registered context-menu items shown when right-clicking a block transclusion (#219). */
+  transclusionContextMenuItems?: TransclusionContextMenuItem[];
+  /** Called when the context menu opens on a block transclusion (#219). */
+  onTransclusionContextMenu?: (event: TransclusionContextMenuEvent) => void;
   /** Called when a single-word substitution is detected after a debounce window. */
   onSubstitutionDetected?: (oldTerm: string, newTerm: string) => void;
   /** Ref populated with a sweep function by AmbientCorrectionPlugin when active. */
@@ -106,7 +111,7 @@ interface AppProps {
   className?: string;
 }
 
-export function App({ editable = true, autoFocus = false, content: propContent, onChange: propOnChange, filePath, resolveLocalAsset, wikiLinkPromotion, onSelectionContextMenu, onSubstitutionDetected, sweepRef, annotationKinds, annotations, activeAnnotationId, scrollToAnnotation, onCreateAnnotation, onActivateAnnotation, annotationEditorHandleRef, annotationLogger, documentOutlineHandle, className = 'editor-app-root' }: AppProps) {
+export function App({ editable = true, autoFocus = false, content: propContent, onChange: propOnChange, filePath, resolveLocalAsset, wikiLinkPromotion, onSelectionContextMenu, transclusionContextMenuItems, onTransclusionContextMenu, onSubstitutionDetected, sweepRef, annotationKinds, annotations, activeAnnotationId, scrollToAnnotation, onCreateAnnotation, onActivateAnnotation, annotationEditorHandleRef, annotationLogger, documentOutlineHandle, className = 'editor-app-root' }: AppProps) {
   const { bridge, logger } = useEditorHost();
   const log = useMemo(() => logger('slashmd/App'), [logger]);
   const { requestInit, applyTextEdits } = useHostMessages();
@@ -300,6 +305,8 @@ export function App({ editable = true, autoFocus = false, content: propContent, 
         editable={editable}
         filePath={filePath}
         onSelectionContextMenu={onSelectionContextMenu}
+        transclusionContextMenuItems={transclusionContextMenuItems}
+        onTransclusionContextMenu={onTransclusionContextMenu}
         onSubstitutionDetected={onSubstitutionDetected}
         sweepRef={sweepRef}
         annotationKinds={annotationKinds}
