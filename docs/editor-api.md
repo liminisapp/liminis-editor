@@ -25,7 +25,56 @@ implementation detail you never have to touch.
 |---|---|---|
 | `cursorToRestoreRef` | `RefObject<CursorState \| null>` | A ref, not a value — it is read inside effects, not during render, so restoring a cursor never triggers a render pass. |
 | `onCursorChange` | `(cursor: CursorState) => void` | Fires as the caret moves. Pair with `cursorToRestoreRef` to persist cursor position across document switches. |
-| `onSelectionContextMenu` | `(event: SelectionContextMenuEvent) => void` | Fires on context menu over a selection. Your app renders the menu. |
+| `onSelectionContextMenu` | `(event: SelectionContextMenuEvent) => void` | Fires when the user chooses "Chat about this…" from the context menu opened over a text selection — or over a resolved block transclusion, in which case `selectedText` is the transcluded block's plain text. Event shape: `{ position, selectedText }`. |
+| `transclusionContextMenuItems` | `TransclusionContextMenuItem[]` | Items added to the context menu when the user right-clicks a block transclusion (`![[file#^id]]`). Never shown on text selections. See [Context menu on transclusions](#context-menu-on-transclusions). |
+| `onTransclusionContextMenu` | `(event: TransclusionContextMenuEvent) => void` | Fires when the context menu opens on a transclusion, with `{ position, target }`. |
+
+#### Context menu on transclusions
+
+A transclusion is a decorator node, so no text selection ever covers its rendered
+content. Right-clicking anywhere on one — its content, the `↗` source badge, or a
+link inside it, in any of its states (resolved, unresolved, circular,
+depth-exceeded), editable or read-only — opens the editor context menu at the
+pointer. The transclusion wins over any text selection elsewhere in the document.
+
+The editor describes what was clicked with a `TransclusionTarget`:
+
+```ts
+interface TransclusionTarget {
+  kind: 'transclusion'
+  file: string
+  blockId: string
+  nodeKey: string              // Lexical key of the embed node in the host document
+  resolvedText?: string        // plain text of the resolved block; absent unless resolved
+  blockType?: TransclusionBlockType // absent unless resolved
+}
+
+type TransclusionBlockType =
+  | 'paragraph' | 'heading' | 'list-item' | 'task-item'
+  | 'code' | 'blockquote' | 'table' | 'other'
+
+interface TransclusionContextMenuItem {
+  id: string
+  label: string
+  blockTypes?: TransclusionBlockType[] // omit = every transclusion
+  onSelect: (target: TransclusionTarget) => void
+}
+```
+
+- `blockType` comes from the first block of the resolved markdown. A list whose
+  first item has a checkbox is `task-item`. An item with `blockTypes` is **never**
+  shown when the block type is unknown (unresolved, circular, depth-exceeded, or
+  not yet resolved).
+- Menu order: built-in items, a divider, then your items.
+- Built-in items on a transclusion: **Chat about this…** (when
+  `onSelectionContextMenu` is set and the block is resolved with text) and the
+  `correction` kind's entry (when configured and resolved; it opens the legacy
+  correction panel with the transcluded text). Other annotation kinds are **not**
+  offered on a transclusion — see `docs/annotations.md`.
+- If nothing would be shown, the editor does not suppress the native menu.
+- `target` reflects the state the transclusion last rendered, which can be up to
+  300 ms behind an edit to the source block. A right-click before the first
+  resolve completes sees an unresolved-shaped target.
 
 ### Assets and links
 
@@ -234,7 +283,7 @@ import { EditorHostProvider, Editor } from '@liminis/editor'
 | `bridge` | `EditorHostBridge` | The channel to your environment. Two methods only: `postMessage(message)` and `addMessageHandler(handler)` returning an unsubscribe. Every higher-level helper (`requestInit`, `applyTextEdits`, `writeAsset`, `openLink`) is built on `postMessage` inside the package, so every host adapter emits byte-identical payloads. Defaults to a no-op bridge. |
 | `logger` | `(namespace: string) => EditorLogger` | Namespaced logger factory. `EditorLogger` is `{ debug, info, warn, error }`, structurally compatible with most app loggers. |
 | `resolveWikiLinks` | `(targets: string[]) => Promise<Record<string, string \| null>>` | Map wiki-link targets to existing paths; `null` for unresolved. Drives the "this page does not exist yet" styling. |
-| `resolveTransclusion` | `(file: string, blockId: string) => Promise<string \| null>` | Resolve a workspace-global block reference (`file#^blockId`, #119) to that block's current markdown content. Backs both live transclusion (`![[file#^id]]`) and existence styling for block-scoped links (`[[file#^id]]`). `null` for unresolved (unknown file or unknown block id — the parser does not distinguish the two; a resolver that cares to can). Absent, a transclusion renders a clearly marked "unresolved" placeholder rather than throwing. |
+| `resolveTransclusion` | `(file: string, blockId: string) => Promise<string \| null>` | Resolve a workspace-global block reference (`file#^blockId`, #119) to that block's current markdown content. Backs both live transclusion (`![[file#^id]]`) and existence styling for block-scoped links (`[[file#^id]]`). `null` for unresolved (unknown file or unknown block id — the parser does not distinguish the two; a resolver that cares to can). Absent, a transclusion renders a clearly marked "unresolved" placeholder rather than throwing. The editor derives a block type and plain text from the returned markdown for the transclusion context menu; the resolver contract is unchanged. |
 | `onScrollToAnchor` | `(cb: (anchor: string) => void) => () => void` | Subscribe to host-driven scroll requests. Returns an unsubscribe. |
 | `notifyError` | `(message: string, description?: string) => void` | Surface a user-visible error. Defaults to a console warning. |
 | `corrections` | `CorrectionHostServices` | Persistence and knowledge-graph services backing the correction feature: `readCorrections`, `writeCorrections`, `suggestEntities`, `suggestPassages`, `applyCorrections`. The in-editor correction UI is package-side; the file and the graph are yours. |

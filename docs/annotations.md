@@ -52,6 +52,14 @@ behind a `React.lazy()` boundary, so it is not in the chunk your app downloads.
 | `livemarkPolicy` | `(annotation) => boolean` | Whether an annotation gets a live `MarkNode` in the document. Defaults to `shouldPlaceLiveMark(outcome)`. Consulted only when `markerStyle` is not `none`. |
 | `retainMarkOnCreate` | `boolean` | Whether the transient capture mark stays after an anchor is captured. A composer that highlights the passage wants `true`; a kind that captures and dismisses wants `false`. |
 
+**Context-menu kinds on a block transclusion.** A kind with `surface: 'contextMenu'`
+is offered on text selections only. On a block transclusion (`![[file#^id]]`)
+the editor offers just the literal `correction` kind, and only as the legacy
+correction panel — it does not dispatch the annotation command, and no annotation
+is created. Annotations anchored on an embed node are not supported, because
+load-time placement only maps to text nodes (ADR-219). Host actions for
+transclusions use `transclusionContextMenuItems` instead (`docs/editor-api.md`).
+
 `AnnotationKindConfigs` is `Record<string, AnnotationKindConfig>`. Kind names are
 plain strings — the package has no closed set and gives no kind special status.
 
