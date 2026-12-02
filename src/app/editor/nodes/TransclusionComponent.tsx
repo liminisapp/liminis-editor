@@ -77,8 +77,13 @@ export default function TransclusionComponent({ file, blockId, nodeKey }: Transc
   }, [editor, file, blockId, resolveTransclusion]);
 
   // Publish what is on screen so the context-menu plugin can read it
-  // synchronously (#219). Cleared when the state is reset or on unmount, so a
-  // menu opened before the first resolve sees no snapshot.
+  // synchronously (#219). Nothing is published until the first resolve commits,
+  // so a menu opened before that sees no snapshot; the entry is removed on
+  // unmount. `file` and `blockId` are immutable on `TransclusionNode` (it has
+  // no setters for them), so a different target is a different node and a
+  // remount: a snapshot is never paired with another target's identity. `state`
+  // is not reset to null while mounted — it keeps the last committed result
+  // until the next resolve replaces it.
   useEffect(() => {
     if (state === null) {
       deleteTransclusionSnapshot(editor, nodeKey);
