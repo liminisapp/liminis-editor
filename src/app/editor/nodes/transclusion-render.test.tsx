@@ -280,6 +280,11 @@ describe('resolved-state metadata (#219)', () => {
     expect(result.kind === 'resolved' && result.plainText).toBe('one\ntwo');
   });
 
+  it('separates a list item from its nested sublist with newlines', async () => {
+    const result = await resolved('- parent\n  - child\n  - other child\n- sibling');
+    expect(result.kind === 'resolved' && result.plainText).toBe('parent\nchild\nother child\nsibling');
+  });
+
   it('has no metadata on non-resolved states', async () => {
     const result = await resolveAndRenderTransclusion('f.md', 'ID', undefined, []);
     expect(result).toEqual({ kind: 'unresolved' });

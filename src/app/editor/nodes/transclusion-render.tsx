@@ -152,7 +152,8 @@ export function extractBlockPlainText(root: unknown): string {
     if (typeof n.value === 'string') return n.value;
     if (!Array.isArray(n.children)) return '';
     const parts = n.children.map(walk);
-    const isContainer = n.type === 'root' || n.type === 'list' || n.type === 'blockquote' || n.type === 'table';
+    const isContainer =
+      n.type === 'root' || n.type === 'list' || n.type === 'listItem' || n.type === 'blockquote' || n.type === 'table';
     if (isContainer) return parts.filter((p) => p.length > 0).join('\n');
     if (n.type === 'tableRow') return parts.join('\t');
     return parts.join('');
