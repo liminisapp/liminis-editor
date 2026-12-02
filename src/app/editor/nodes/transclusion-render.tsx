@@ -13,6 +13,7 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 import { parseMarkdown } from '../../../markdown/parse';
 import { wikiTargetToUrl, wikiLinkTargetToUrl } from '../../../utils/file-types';
+import type { TransclusionBlockType } from '../transclusion-target';
 
 /** A host-injected resolver, matching `EditorHostServices.resolveTransclusion`. */
 export type TransclusionResolver = (file: string, blockId: string) => Promise<string | null>;
@@ -28,7 +29,14 @@ export type TransclusionResolver = (file: string, blockId: string) => Promise<st
 export const MAX_TRANSCLUSION_DEPTH = 8;
 
 export type TransclusionRenderState =
-  | { kind: 'resolved'; content: ReactNode }
+  | {
+      kind: 'resolved';
+      content: ReactNode;
+      /** Plain text of the block as the user sees it (#219). Read-only metadata. */
+      plainText: string;
+      /** Block type of the first resolved block (#219). Read-only metadata. */
+      blockType: TransclusionBlockType;
+    }
   | { kind: 'unresolved' }
   | { kind: 'circular' }
   | { kind: 'depth-exceeded' };
@@ -86,13 +94,70 @@ export async function resolveAndRenderTransclusion(
     const { root } = parseMarkdown(raw);
     const nextVisitedPath = [...visitedPath, key];
     const content = await renderNodes(root.children, resolver, nextVisitedPath);
-    return { kind: 'resolved', content: createElement(Fragment, null, ...content) };
+    return {
+      kind: 'resolved',
+      content: createElement(Fragment, null, ...content),
+      plainText: extractBlockPlainText(root),
+      blockType: deriveBlockType(root),
+    };
   } catch {
     // Never let a parse/render failure on resolved content escape as an
     // unhandled error into the editor — same "never throw" invariant as the
     // resolver-rejection guard above.
     return { kind: 'unresolved' };
   }
+}
+
+/**
+ * The block type of a resolved block, from the first child of its mdast root
+ * (#219). For a list the first item decides: a boolean `checked` is a task
+ * item. An empty root is `other`.
+ */
+export function deriveBlockType(root: unknown): TransclusionBlockType {
+  const children = (root as { children?: unknown[] } | null)?.children;
+  const first = Array.isArray(children) ? (children[0] as { type?: string; children?: unknown[] } | undefined) : undefined;
+  switch (first?.type) {
+    case 'paragraph':
+      return 'paragraph';
+    case 'heading':
+      return 'heading';
+    case 'code':
+      return 'code';
+    case 'blockquote':
+      return 'blockquote';
+    case 'table':
+      return 'table';
+    case 'list': {
+      const item = first.children?.[0] as { checked?: unknown } | undefined;
+      return item?.checked === true || item?.checked === false ? 'task-item' : 'list-item';
+    }
+    default:
+      return 'other';
+  }
+}
+
+/**
+ * The plain text of resolved content as the user sees it (#219): no source
+ * badge, bullet or checkbox glyph. Link nodes contribute their label, nested
+ * embeds contribute nothing (their text is another block's, and may not be
+ * resolved yet). Block-level siblings and list items are joined by newlines.
+ */
+export function extractBlockPlainText(root: unknown): string {
+  const walk = (node: unknown): string => {
+    const n = node as { type?: string; value?: unknown; children?: unknown[]; data?: { alias?: string } } | null;
+    if (!n) return '';
+    if (n.type === 'wikiEmbed') return '';
+    if (n.type === 'wikiLink') return n.data?.alias || (typeof n.value === 'string' ? n.value : '');
+    if (n.type === 'break') return '\n';
+    if (typeof n.value === 'string') return n.value;
+    if (!Array.isArray(n.children)) return '';
+    const parts = n.children.map(walk);
+    const isContainer = n.type === 'root' || n.type === 'list' || n.type === 'blockquote' || n.type === 'table';
+    if (isContainer) return parts.filter((p) => p.length > 0).join('\n');
+    if (n.type === 'tableRow') return parts.join('\t');
+    return parts.join('');
+  };
+  return walk(root).trim();
 }
 
 /** The source a transclusion points at, used to render its navigation badge. */
