@@ -1,7 +1,7 @@
 /**
  * Public types for the transclusion context menu (#219, ADR-219).
  *
- * Pure type declarations (plus one const tuple) with no imports, so both the
+ * Pure type declarations plus one pure helper, with no imports, so both the
  * statically-imported menu plugin and the lazily-loaded transclusion renderer
  * can depend on them without pulling each other into the import graph.
  */
