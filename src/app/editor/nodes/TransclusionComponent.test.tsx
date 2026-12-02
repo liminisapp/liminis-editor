@@ -6,6 +6,7 @@ import { $getRoot, $createParagraphNode, LexicalEditor } from 'lexical';
 import { EditorHostProvider } from '../../../host/context';
 import type { EditorHostServices } from '../../../host/types';
 import TransclusionComponent from './TransclusionComponent';
+import { getTransclusionSnapshot } from './transclusion-registry';
 import { editorNodes } from '../../mapper/__tests__/roundtrip-test-utils';
 
 function Harness({
@@ -93,6 +94,39 @@ describe('TransclusionComponent (#119)', () => {
 
     await waitFor(() => {
       expect(container.querySelector('.editor-transclusion-unresolved')).not.toBeNull();
+    });
+  });
+
+  // #219: the context-menu plugin reads what the component committed.
+  it('publishes its committed state to the registry and clears it on unmount', async () => {
+    const resolveTransclusion = vi.fn(async () => '- [ ] Draft the boundary doc');
+    const editorRef: { current: LexicalEditor | null } = { current: null };
+    const { container, unmount } = mountTransclusion('notes.md', '01ABC', { resolveTransclusion }, editorRef);
+    const editor = editorRef.current!;
+
+    // Before the first resolve commits there is no snapshot.
+    expect(getTransclusionSnapshot(editor, 'fake-node-key')).toBeUndefined();
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('Draft the boundary doc');
+    });
+    expect(getTransclusionSnapshot(editor, 'fake-node-key')).toEqual({
+      kind: 'resolved',
+      plainText: 'Draft the boundary doc',
+      blockType: 'task-item',
+    });
+
+    unmount();
+    expect(getTransclusionSnapshot(editor, 'fake-node-key')).toBeUndefined();
+  });
+
+  it('publishes a non-resolved snapshot without text or block type', async () => {
+    const resolveTransclusion = vi.fn(async () => null);
+    const editorRef: { current: LexicalEditor | null } = { current: null };
+    mountTransclusion('notes.md', '01ABC', { resolveTransclusion }, editorRef);
+
+    await waitFor(() => {
+      expect(getTransclusionSnapshot(editorRef.current!, 'fake-node-key')).toEqual({ kind: 'unresolved' });
     });
   });
 

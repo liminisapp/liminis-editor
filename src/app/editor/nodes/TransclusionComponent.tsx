@@ -17,6 +17,7 @@ import {
   type TransclusionRenderState,
 } from './transclusion-render';
 import { renderTransclusionLoading } from './transclusion-loading';
+import { deleteTransclusionSnapshot, setTransclusionSnapshot } from './transclusion-registry';
 
 interface TransclusionComponentProps {
   file: string;
@@ -30,7 +31,7 @@ interface TransclusionComponentProps {
 // keystroke per visible reference.
 const RESOLVE_DEBOUNCE_MS = 300;
 
-export default function TransclusionComponent({ file, blockId }: TransclusionComponentProps): JSX.Element {
+export default function TransclusionComponent({ file, blockId, nodeKey }: TransclusionComponentProps): JSX.Element {
   const [editor] = useLexicalComposerContext();
   const { resolveTransclusion } = useEditorHost();
   const [state, setState] = useState<TransclusionRenderState | null>(null);
@@ -74,6 +75,24 @@ export default function TransclusionComponent({ file, blockId }: TransclusionCom
       unregister();
     };
   }, [editor, file, blockId, resolveTransclusion]);
+
+  // Publish what is on screen so the context-menu plugin can read it
+  // synchronously (#219). Cleared when the state is reset or on unmount, so a
+  // menu opened before the first resolve sees no snapshot.
+  useEffect(() => {
+    if (state === null) {
+      deleteTransclusionSnapshot(editor, nodeKey);
+      return;
+    }
+    setTransclusionSnapshot(
+      editor,
+      nodeKey,
+      state.kind === 'resolved'
+        ? { kind: 'resolved', plainText: state.plainText, blockType: state.blockType }
+        : { kind: state.kind },
+    );
+  }, [editor, nodeKey, state]);
+  useEffect(() => () => deleteTransclusionSnapshot(editor, nodeKey), [editor, nodeKey]);
 
   if (state === null) {
     return renderTransclusionLoading() as JSX.Element;
