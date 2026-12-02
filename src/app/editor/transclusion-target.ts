@@ -65,3 +65,18 @@ export interface TransclusionContextMenuEvent {
   position: { x: number; y: number };
   target: TransclusionTarget;
 }
+
+/**
+ * The host-registered items that apply to `target` (#219). An item without
+ * `blockTypes` applies to every transclusion; a scoped item needs a known
+ * block type, so it never shows on an unresolved target (FR-006).
+ */
+export function selectTransclusionItems(
+  items: readonly TransclusionContextMenuItem[],
+  target: TransclusionTarget,
+): TransclusionContextMenuItem[] {
+  return items.filter(
+    (item) =>
+      !item.blockTypes || (target.blockType !== undefined && item.blockTypes.includes(target.blockType)),
+  );
+}

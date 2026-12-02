@@ -23,6 +23,7 @@ import { $getNearestNodeFromDOMNode, $getSelection, $isRangeSelection } from 'le
 import { useCorrectionStore } from '../../stores/correctionStore';
 import { $isTransclusionNode } from './nodes/TransclusionNode';
 import { getTransclusionSnapshot } from './nodes/transclusion-registry';
+import { selectTransclusionItems } from './transclusion-target';
 import type {
   TransclusionContextMenuEvent,
   TransclusionContextMenuItem,
@@ -174,21 +175,6 @@ function SelectionContextMenu({ visible, x, y, groups, onClose }: SelectionConte
   );
 }
 
-/**
- * The host-registered items that apply to `target` (#219). An item without
- * `blockTypes` applies to every transclusion; a scoped item needs a known
- * block type, so it never shows on an unresolved target (FR-006).
- */
-export function selectTransclusionItems(
-  items: readonly TransclusionContextMenuItem[],
-  target: TransclusionTarget,
-): TransclusionContextMenuItem[] {
-  return items.filter(
-    (item) =>
-      !item.blockTypes || (target.blockType !== undefined && item.blockTypes.includes(target.blockType)),
-  );
-}
-
 // --- Plugin ---
 
 type MenuState =
@@ -266,7 +252,7 @@ export function SelectionContextMenuPlugin({
           position: { x: e.clientX, y: e.clientY },
           target,
         });
-      });
+      }, { editor });
       return handled;
     };
 
@@ -368,7 +354,8 @@ export function SelectionContextMenuPlugin({
       : [];
     groups = [
       [
-        ...chat(resolvedText),
+        // Nothing to pass without resolved text (FR-009).
+        ...(resolvedText ? chat(resolvedText) : []),
         // `correction` opens the legacy panel only. It deliberately does not
         // dispatch the annotation command: there is no text selection to
         // capture here, and `AnnotationPlugin` would pick up a stale one
