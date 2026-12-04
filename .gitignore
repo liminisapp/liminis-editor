@@ -55,3 +55,4 @@ site/dist/
 site/.astro/
 site/src/content/docs/guide/
 site/public/demo/
+.scratch/
