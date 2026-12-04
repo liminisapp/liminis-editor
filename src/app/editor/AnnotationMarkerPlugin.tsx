@@ -13,6 +13,18 @@ interface AnnotationMarkerPluginProps {
 }
 
 const ACTIVE_CLASS = 'annotation-mark-active';
+/**
+ * Added to a mark whose whole content is one block transclusion (#222). The
+ * embed paints its own opaque background over a `highlight` and a text
+ * decoration can't outline a non-text box, so an embed mark needs its own
+ * outline-based look (see `styles.css`).
+ */
+const EMBED_CLASS = 'annotation-mark-embed';
+
+/** Whether `element` is a mark wrapping exactly one block-transclusion wrapper. */
+function wrapsOnlyAnEmbed(element: HTMLElement): boolean {
+  return element.children.length === 1 && element.firstElementChild?.classList.contains('editor-transclusion') === true;
+}
 const PULSE_CLASS = 'annotation-mark-pulse';
 
 type Cleanup = () => void;
@@ -104,6 +116,9 @@ export function AnnotationMarkerPlugin({
           ? `${flaggedLabel} (+${elementTargets.length - 1} more here)`
           : flaggedLabel;
 
+      const isEmbedMark = wrapsOnlyAnEmbed(element);
+      if (isEmbedMark) classes.add(EMBED_CLASS);
+
       for (const className of classes) element.classList.add(className);
       element.classList.toggle(ACTIVE_CLASS, isActive);
       element.dataset.annotationKind = representative.kind;
@@ -113,12 +128,19 @@ export function AnnotationMarkerPlugin({
       element.setAttribute('aria-label', label);
 
       const activate = () => onActivateAnnotation(representative.annotationId);
+      // An embed's own interactive content (its `↗` source badge, a link inside
+      // the transcluded block) keeps its own click behaviour: a click that
+      // starts on one must not also activate the annotation (#222).
+      const handleClick = (e: MouseEvent) => {
+        if (isEmbedMark && e.target instanceof Element && e.target.closest('a, button')) return;
+        activate();
+      };
       const handleKeydown = (e: KeyboardEvent) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
         activate();
       };
-      element.addEventListener('click', activate);
+      element.addEventListener('click', handleClick);
       element.addEventListener('keydown', handleKeydown);
 
       cleanups.push(() => {
@@ -129,7 +151,7 @@ export function AnnotationMarkerPlugin({
         element.removeAttribute('aria-label');
         element.removeAttribute('role');
         element.removeAttribute('tabindex');
-        element.removeEventListener('click', activate);
+        element.removeEventListener('click', handleClick);
         element.removeEventListener('keydown', handleKeydown);
       });
     }
