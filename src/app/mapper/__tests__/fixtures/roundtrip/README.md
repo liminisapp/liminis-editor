@@ -113,27 +113,16 @@ result and the fixture starts enforcing it).
   corpus previously pinned that behavior down.
   These are not tracked by a specific issue yet; if one is filed, rename the fixture to
   match the `NNN-*` convention above.
-  `other-wikilink-blockid-md-extension-stripped`: discovered while adding block-scoped
-  wiki-link support ([#119](https://github.com/verveguy/liminis-editor/issues/119)), but
-  the defect itself predates and is unrelated to that feature. `[[notes.md#^01ABC]]`
-  round-trips through `parseMarkdown` -> `stringifyMarkdown` alone byte-identically (see
-  `src/markdown/__tests__/stringify.test.ts`) — the defect is specific to the *full*
-  editor pipeline, through Lexical and back. `mdastToLexical.ts` keeps a `.md` extension
-  in the Lexical `CustomLinkNode`'s URL when the source target already has one
-  (`getFileType(target) !== 'unknown' ? target : ...`), but that URL is the *only* channel
-  carrying the file target — nothing on the node distinguishes "the source wrote `notes.md`"
-  from "the source wrote `notes` and import added the extension". `lexicalToMdast.ts`'s
-  `convertLinkNode` picks one canonical export form (`url.endsWith('.md')` → strip it), so
-  a `.md`-suffixed target is silently normalized to its extension-less form on every full
-  round trip — and since the stripped text no longer matches the link's own rendered text
-  (which still reads `notes.md`), the stripped form is emitted as an explicit alias
-  (`[[notes#^01ABC|notes.md]]`) rather than disappearing quietly. #119's own design
-  (carrying `file`/`blockId` as separate Lexical fields rather than folding `blockId` into
-  the URL string) fixes the *narrower*, anchor-specific version of this bug Research
-  originally traced (`.md#anchor` → `#anchor`), but this wider `.md`-stripping behavior is
-  a pre-existing, general property of `convertLinkNode` that applies to *any* `.md`-suffixed
-  wikilink target, blockId or not — fixing it is out of scope for #119 and left for a
-  dedicated issue.
+  `other-wikilink-blockid-md-extension-stripped`: **fixed by
+  [#227](https://github.com/liminisapp/liminis-editor/issues/227) and moved out of this
+  directory** to `227-wikilink-file-targets/md-extension-block-id-stripped.md` (see that
+  section below). It was discovered while adding block-scoped wiki-link support (#119):
+  `[[notes.md#^01ABC]]` round-tripped through the full editor pipeline as
+  `[[notes#^01ABC|notes.md]]`, because the link node's derived URL was the only record of
+  the target and `convertLinkNode` stripped the `.md` and then emitted the mismatch as an
+  alias. The node now records what the author wrote, and an unedited genuine wikilink is
+  re-emitted from that record, so the fixture round-trips byte-identically and its
+  `.expected.md` sidecar is gone.
 - **`other-callout-first-line-inline-formatting-space-lost`**: discovered while adding
   feature coverage for `CalloutNode` ([#1](https://github.com/verveguy/liminis-editor/issues/1)).
   `convertBlockquote`'s callout detection in `mdastToLexical.ts` computed the callout's
@@ -489,6 +478,53 @@ byte-identical (no `.expected.md`):
   retains `table`/`code`/`math` behaviour); it is pinned here so the convention's actual
   scope is documented rather than assumed.
 
+## The `227-wikilink-file-targets/` fixture group
+
+Added by [#227](https://github.com/liminisapp/liminis-editor/issues/227). A genuine
+`[[…]]` wikilink whose target ends in a file extension (`[[data.json]]`, `[[image.png]]`,
+`[[folder/file.csv]]`) used to be rewritten on every save as an ordinary markdown link, or
+as an autolink when the target started with a `prefix:`; a block id on such a target was
+dropped; `![[image.png]]` was split into an escaped `\!` plus a link; and `[[Note.md]]`
+became `[[Note|Note.md]]`. The cause was that `convertLinkNode` re-emitted wikilink syntax
+only when the *derived* URL looked like a note (`isWikiLinkUrl`), while the URL was the
+only record of what the author wrote.
+
+The link node now carries the original text (`CustomLinkNode.getWikiSource()`), and an
+untitled, *unedited* genuine wikilink is re-emitted from it regardless of URL shape. Every
+fixture here is byte-identical to its input — none has an `.expected.md`:
+
+- **`plain-json`, `plain-png`, `plain-pdf`, `plain-txt`, `folder-path`**: file-extension
+  targets, including a folder path.
+- **`alias`, `alias-equals-target`, `alias-empty`, `alias-formatted`**: alias present,
+  alias identical to the target (`[[a|a]]` is not the same text as `[[a]]`), an empty
+  alias, and an alias carrying format markers.
+- **`block-id`, `block-id-alias`**: `#^blockId` on a non-markdown target.
+- **`prefix-file`**: `[[work:a.json]]` (not an autolink).
+- **`embed-file`, `embed-adjacent`, `embed-alone`**: `![[file.ext]]` with no block id, kept
+  as text (it is not rendered as an embed). Recorded as `data._embed` on the parsed
+  `wikiLink`; an explicitly escaped `\![[file]]` is a different input and is not covered
+  here, because annotate mode's sentinel tokens defeat the stringifier's `\!` escape
+  between the `!` and the link (see `wiki-link-source-record.test.ts` for the plain
+  round trip).
+- **`md-extension`, `md-extension-block-id`, `md-extension-alias-equals-target`,
+  `md-extension-block-id-stripped`**: `.md`-suffixed targets. The last one is the former
+  `known-defects/other-wikilink-blockid-md-extension-stripped` fixture, moved here with
+  its `.expected.md` deleted.
+- **`no-extension`, `dotted-names`**: forms that already round-tripped (`[[Note]]` must
+  not gain `.md`; `a.b`, `v1.2 plan`, `work:wi-x`).
+- **`list-item`, `table-cell`**: the same links inside other block structure.
+- **`ordinary-markdown-link`, `ordinary-markdown-link-and-wikilink`**: an ordinary
+  `[x](data.json)` stays a markdown link next to a genuine wikilink.
+- **`off-mode-file-target`** (with an `.export-options.json` sidecar): under
+  `wikiLinkPromotion: 'off'` a genuine wikilink is still re-emitted as written.
+
+What this does **not** cover, and ADR-227 records as a cost: once a link is *edited* in the
+editor (URL, text, formatting or block id), its recorded text is stale and it is re-derived
+by the old rules, which need not reproduce the original spelling. That is exercised in
+`wiki-link-source-record.test.ts`, not here, because a fixture is unedited by definition.
+A wikilink wrapped in emphasis (`*[[Note]]*`) also takes the derived path — the wrapper
+changes the link's text format, which counts as an edit — exactly as before this change.
+
 ## The `951-no-wiki-link-promotion/` fixture group
 
 Added by [#951](https://github.com/verveguy/liminis/issues/951): `convertLinkNode` in
@@ -517,7 +553,9 @@ its input, instead of being promoted.
   `[text](target)` would corrupt a document's existing links (the exact failure mode this
   option exists to prevent, just in the opposite direction). The two are distinguished by
   provenance tracked on the parsed link node (`CustomLinkNode.getWikiLinkOrigin()`), not
-  by the URL, which is identical to `relative-md-link.md`'s either way.
+  by the URL, which is identical to `relative-md-link.md`'s either way. Since #227 an
+  unedited genuine wikilink is additionally re-emitted from its recorded original text
+  (see the `227-wikilink-file-targets/` group), independent of promotion mode.
 
 Each is byte-identical to its input (no `.expected.md`) and, like every other
 successfully round-tripping fixture in this corpus, gets its output round-tripped a
