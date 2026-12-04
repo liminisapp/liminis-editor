@@ -46,6 +46,7 @@ const ATTRS = [
   'data-ref-status',
   'aria-label',
   'role',
+  'tabindex',
   'contenteditable',
 ] as const;
 
@@ -71,6 +72,9 @@ function applyView(anchor: HTMLAnchorElement, t: Tracked): void {
   else anchor.removeAttribute('data-ref-status');
   anchor.setAttribute('aria-label', status ? `${label}, ${status}` : label);
   anchor.setAttribute('role', 'button');
+  // `role="button"` promises keyboard operation: make the chip a tab stop; the
+  // root keydown handler below activates it on Enter / Space.
+  anchor.setAttribute('tabindex', '0');
   anchor.setAttribute('contenteditable', 'false');
 }
 
@@ -145,14 +149,13 @@ export function InlineReferencePlugin() {
       }
     };
 
-    const handleClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      const anchor = target?.closest?.('a[data-wiki-link="true"]');
-      if (!anchor) return;
-      const match = matchInlineReference(linkOf(anchor), index);
-      if (!match) return;
-      event.preventDefault();
-      event.stopPropagation();
+    // Resolve the chip under an event target, or null when it is not a registered reference.
+    const chipFor = (target: EventTarget | null) => {
+      const anchor = (target as HTMLElement | null)?.closest?.('a[data-wiki-link="true"]');
+      return anchor ? matchInlineReference(linkOf(anchor), index) : null;
+    };
+
+    const activate = (match: NonNullable<ReturnType<typeof chipFor>>) => {
       try {
         match.reg.onClick(match.id);
       } catch (err) {
@@ -160,11 +163,34 @@ export function InlineReferencePlugin() {
       }
     };
 
+    const handleClick = (event: MouseEvent) => {
+      const match = chipFor(event.target);
+      if (!match) return;
+      event.preventDefault();
+      event.stopPropagation();
+      activate(match);
+    };
+
+    // Keyboard activation (Enter / Space) when the chip itself has focus. While
+    // the caret is in the editor the event target is the editable root, not the
+    // anchor, so normal typing is never intercepted.
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const match = chipFor(event.target);
+      if (!match) return;
+      event.preventDefault();
+      event.stopPropagation();
+      activate(match);
+    };
+
     let currentRoot: HTMLElement | null = null;
     const attachRoot = (root: HTMLElement | null) => {
       currentRoot?.removeEventListener('click', handleClick, { capture: true });
+      currentRoot?.removeEventListener('keydown', handleKeyDown, { capture: true });
       currentRoot = root;
       root?.addEventListener('click', handleClick, { capture: true });
+      root?.addEventListener('keydown', handleKeyDown, { capture: true });
       reconcile();
     };
 
@@ -176,6 +202,7 @@ export function InlineReferencePlugin() {
       unregisterRoot();
       unregisterUpdate();
       currentRoot?.removeEventListener('click', handleClick, { capture: true });
+      currentRoot?.removeEventListener('keydown', handleKeyDown, { capture: true });
       for (const anchor of [...tracked.keys()]) release(anchor, true);
     };
   }, [editor, index]);

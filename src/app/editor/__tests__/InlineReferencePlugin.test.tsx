@@ -158,6 +158,7 @@ describe('InlineReferencePlugin', () => {
     await setLinks(editor, ['other:wi-x.md', 'other:wi-x'], ['work: spaced.md', 'work: spaced'], ['notes.md', 'notes']);
     for (const a of anchors(container)) {
       expect(a.hasAttribute('data-inline-ref')).toBe(false);
+      expect(a.hasAttribute('tabindex')).toBe(false);
       expect(a.classList.contains('editor-inline-ref')).toBe(false);
     }
   });
@@ -256,6 +257,29 @@ describe('InlineReferencePlugin', () => {
       fireEvent.click(anchors(container)[0]);
       expect(onClick).not.toHaveBeenCalled();
       expect(posted).toEqual([{ type: 'OPEN_LINK', url: 'work: spaced.md' }]);
+    });
+
+    it('is keyboard-operable: focusable, and Enter / Space on the chip call the host', async () => {
+      const onClick = vi.fn();
+      const { editor, container, posted } = await mount({ inlineReferences: [makeReg({ onClick })] }, false);
+      await setLinks(editor, ['work:wi-x.md', 'work:wi-x']);
+      const chip = anchors(container)[0];
+      expect(chip.getAttribute('tabindex')).toBe('0');
+      fireEvent.keyDown(chip, { key: 'Enter' });
+      fireEvent.keyDown(chip, { key: ' ' });
+      fireEvent.keyDown(chip, { key: 'a' });
+      fireEvent.keyDown(chip, { key: 'Enter', metaKey: true });
+      expect(onClick).toHaveBeenCalledTimes(2);
+      expect(onClick).toHaveBeenCalledWith('wi-x');
+      expect(posted).toEqual([]);
+    });
+
+    it('Enter in the editable root (caret, not chip focus) is not intercepted', async () => {
+      const onClick = vi.fn();
+      const { editor, container } = await mount({ inlineReferences: [makeReg({ onClick })] });
+      await setLinks(editor, ['work:wi-x.md', 'work:wi-x']);
+      fireEvent.keyDown(container.querySelector('[contenteditable="true"]')!, { key: 'Enter' });
+      expect(onClick).not.toHaveBeenCalled();
     });
 
     it('a throwing onClick does not escape', async () => {
