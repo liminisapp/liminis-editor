@@ -332,7 +332,7 @@ the package root.
 | `prefix` | The text before the first `:` of the wikilink target. Exact and case-sensitive. Must be non-empty and contain no `:` or whitespace; an invalid prefix is ignored with a warning. If two registrations share a prefix, the first wins (with a warning). |
 | `resolve(id)` | Returns `{ state, label?, status? }`, synchronously or as a promise. `label` is ignored when `state` is `'unresolved'`. |
 | `subscribe(id, onChange)` | Optional. Called once per chip; each call to `onChange` updates that chip. Return an unsubscribe function: it is called when the chip is removed from the document, when the editor unmounts, and when you replace the registry. |
-| `onClick(id)` | Called on a plain click, in editable and read-only mode alike. |
+| `onClick(id)` | Called on a plain click, in editable and read-only mode alike, and also when a keyboard user focuses the chip (it is a tab stop) and presses Enter or Space, so it can fire without a mouse event. |
 
 **States.** A chip is *loading* until `resolve` settles (the id is shown, muted),
 *resolved* (the label, plus the status as a pill when given), or *unresolved*

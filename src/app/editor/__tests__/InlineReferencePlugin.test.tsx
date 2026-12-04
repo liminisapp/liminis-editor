@@ -274,6 +274,15 @@ describe('InlineReferencePlugin', () => {
       expect(posted).toEqual([]);
     });
 
+    it('a mouse press on a chip does not take focus off the editor', async () => {
+      const { editor, container } = await mount({ inlineReferences: [makeReg()] });
+      await setLinks(editor, ['work:wi-x.md', 'work:wi-x']);
+      // fireEvent returns false when the default action was prevented, which is
+      // what stops the browser focusing the (tabindex) anchor on mousedown.
+      expect(fireEvent.mouseDown(anchors(container)[0], { button: 0 })).toBe(false);
+      expect(fireEvent.mouseDown(container.querySelector('[contenteditable="true"]')!, { button: 0 })).toBe(true);
+    });
+
     it('Enter in the editable root (caret, not chip focus) is not intercepted', async () => {
       const onClick = vi.fn();
       const { editor, container } = await mount({ inlineReferences: [makeReg({ onClick })] });

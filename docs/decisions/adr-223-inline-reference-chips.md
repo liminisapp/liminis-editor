@@ -98,7 +98,13 @@ not know the prefix.
    alike, and nothing else happens: no file navigation, no file creation.
    `LinkClickPlugin` returns early for a matching anchor. A chip is
    `contenteditable="false"` and atomic: Backspace or Delete next to it removes
-   the whole link node.
+   the whole link node. The chip is also keyboard-operable: it carries
+   `role="button"` and `tabindex="0"`, and Enter or Space on a *focused* chip
+   calls `onClick(id)` too (Cmd, Ctrl and Alt excluded), so the host handler can
+   fire without a mouse event. Because `tabindex` would otherwise let a mouse
+   press move DOM focus onto the anchor, away from the editable root, the
+   plugin cancels `mousedown` on a chip; keyboard focus (Tab) is unaffected, and
+   typing after a click keeps working.
 
 8. **Existence check.** `WikiLinkExistencePlugin` skips registered references
    and only those, removes any stale `editor-link-broken` class from them, and

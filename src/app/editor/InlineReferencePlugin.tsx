@@ -171,6 +171,16 @@ export function InlineReferencePlugin() {
       activate(match);
     };
 
+    // `tabindex` makes the chip focusable by mouse as well as by keyboard. A press
+    // on it must not move DOM focus off the editable root: otherwise the next
+    // Enter / Space would target the anchor, re-fire the host handler and never
+    // reach Lexical, and typing would stop until the user clicked back into the
+    // text. Keyboard focus (Tab) is unaffected.
+    const handleMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0 || !chipFor(event.target)) return;
+      event.preventDefault();
+    };
+
     // Keyboard activation (Enter / Space) when the chip itself has focus. While
     // the caret is in the editor the event target is the editable root, not the
     // anchor, so normal typing is never intercepted.
@@ -186,9 +196,11 @@ export function InlineReferencePlugin() {
 
     let currentRoot: HTMLElement | null = null;
     const attachRoot = (root: HTMLElement | null) => {
+      currentRoot?.removeEventListener('mousedown', handleMouseDown, { capture: true });
       currentRoot?.removeEventListener('click', handleClick, { capture: true });
       currentRoot?.removeEventListener('keydown', handleKeyDown, { capture: true });
       currentRoot = root;
+      root?.addEventListener('mousedown', handleMouseDown, { capture: true });
       root?.addEventListener('click', handleClick, { capture: true });
       root?.addEventListener('keydown', handleKeyDown, { capture: true });
       reconcile();
@@ -201,6 +213,7 @@ export function InlineReferencePlugin() {
     return () => {
       unregisterRoot();
       unregisterUpdate();
+      currentRoot?.removeEventListener('mousedown', handleMouseDown, { capture: true });
       currentRoot?.removeEventListener('click', handleClick, { capture: true });
       currentRoot?.removeEventListener('keydown', handleKeyDown, { capture: true });
       for (const anchor of [...tracked.keys()]) release(anchor, true);
