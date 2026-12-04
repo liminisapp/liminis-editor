@@ -91,7 +91,7 @@ export function wikiUrlToTarget(url: string): string {
  * the `#^block` id of a block-scoped link (`data-block-id`), if any.
  *
  * Not a reference: no index, a block-scoped link, an unregistered prefix, an
- * empty id, an id containing whitespace (`work: spaced`), an id containing `#`
+ * empty id, an id containing whitespace (`ref: spaced`), an id containing `#`
  * or ending in `/` (not reversible from the URL form), or a URL-shaped id
  * (`http://…`).
  */
