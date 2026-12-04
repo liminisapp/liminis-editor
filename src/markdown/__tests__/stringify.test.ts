@@ -713,18 +713,58 @@ describe('block transclusion byte-identical round-trip (#119)', () => {
     expect(stringified).toBe(markdown)
   })
 
-  // FR-013: a whole-file `![[file]]` (no #^id) is not a supported construct —
-  // it degrades to an ordinary link, and the literal `!` round-trips as an
-  // explicit escape (`\!`) so the degraded parse (text "!" + wikiLink) is
-  // preserved rather than silently reinterpreted as one inert text run.
-  it('degrades ![[file]] (no blockId) to an escaped ! plus a plain link', () => {
-    const parsed = parseMarkdown('![[notes.md]]')
+  // ADR-119 FR-013 (as amended by #227): a whole-file `![[file]]` (no #^id) is
+  // still not a transclusion, but the embed marker is no longer converted to an
+  // escaped `\!` text node. It is recorded as `data._embed` and re-emitted, so
+  // the text survives byte-identically.
+  it('round-trips ![[file]] (no blockId) byte-identically (#227)', () => {
+    for (const md of ['![[notes.md]]', 'Text ![[image.png]] end.', '![[image.png]] and [[data.json]]']) {
+      const parsed = parseMarkdown(md)
+      const stringified = stringifyMarkdown(parsed.root).trim()
+      expect(stringified).toBe(md)
+      expect(stringifyMarkdown(parseMarkdown(stringified).root).trim()).toBe(stringified)
+    }
+  })
+
+  it('keeps an explicitly escaped \\![[file]] as text ! plus a link', () => {
+    const parsed = parseMarkdown('\\![[notes.md]]')
     const stringified = stringifyMarkdown(parsed.root).trim()
     expect(stringified).toBe('\\![[notes.md]]')
+  })
+})
 
-    // Idempotent: the degraded form is stable on a second round trip.
-    const reparsed = parseMarkdown(stringified)
-    expect(stringifyMarkdown(reparsed.root).trim()).toBe(stringified)
+describe('wiki-link alias presence (#227)', () => {
+  it.each(['[[a]]', '[[a|a]]', '[[a|]]', '[[a|b]]', '[[a#^b1|a]]', '[[data.json|data.json]]'])(
+    'round-trips %s byte-identically',
+    (md) => {
+      expect(stringifyMarkdown(parseMarkdown(md).root).trim()).toBe(md)
+    }
+  )
+
+  it('still drops an alias equal to the target when _aliasWritten is absent (hand-built mdast)', () => {
+    const root: Root = {
+      type: 'root',
+      children: [
+        {
+          type: 'paragraph',
+          children: [{ type: 'wikiLink', value: 'a', data: { alias: 'a' } } as any],
+        },
+      ],
+    }
+    expect(stringifyMarkdown(root).trim()).toBe('[[a]]')
+  })
+
+  it('emits a leading ! for a wikiLink carrying data._embed', () => {
+    const root: Root = {
+      type: 'root',
+      children: [
+        {
+          type: 'paragraph',
+          children: [{ type: 'wikiLink', value: 'image.png', data: { alias: 'image.png', _embed: true } } as any],
+        },
+      ],
+    }
+    expect(stringifyMarkdown(root).trim()).toBe('![[image.png]]')
   })
 })
 

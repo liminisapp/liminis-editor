@@ -281,11 +281,14 @@ export function findEmbedReferences(text: string): { start: number; end: number 
  *    off the preceding text (dropping the text node entirely if it was the
  *    sentinel alone) and retype the node to `wikiEmbed`, carrying the same
  *    `value`/`data`.
- *  - **No `blockId`**: FR-013 — `![[file]]` with no anchor is not a supported
- *    construct in v1. Restore the literal `!` in the preceding text and leave
- *    the node as an ordinary `wikiLink`, so it degrades to ordinary
- *    file-only link treatment (no embedding), matching what plain
- *    `\![[file]]` already does without any sentinel involved.
+ *  - **No `blockId`**: a whole-file `![[file]]` is not a transclusion in v1
+ *    (ADR-119 FR-013), so it stays an ordinary `wikiLink`. Since #227 the
+ *    sentinel is dropped from the preceding text and the marker is recorded as
+ *    `data._embed = true` on the link, instead of restoring a literal `!`
+ *    text node. The stringifier re-emits the `!`, so `![[image.png]]`
+ *    round-trips byte-identically. An explicitly escaped `\![[file]]` never
+ *    receives a sentinel and still parses as text `!` plus a plain `wikiLink`,
+ *    so the two spellings remain distinguishable.
  *
  * A final sweep restores any sentinel left over from a `!` that didn't end up
  * immediately before a completed `wikiLink` (e.g. the target never closed) —
@@ -312,8 +315,12 @@ function resolveWikiEmbeds(root: Root): Root {
             result.push({ ...child, type: 'wikiEmbed' });
             continue;
           }
-          result[prevIndex] = { ...prev, value: strippedValue + '!' };
-          result.push(child);
+          if (strippedValue.length === 0) {
+            result.pop();
+          } else {
+            result[prevIndex] = { ...prev, value: strippedValue };
+          }
+          result.push({ ...child, data: { ...(child.data || {}), _embed: true } });
           continue;
         }
       }

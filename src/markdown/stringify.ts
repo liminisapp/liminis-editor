@@ -347,7 +347,11 @@ function formatWikiLinkBody(node: any): string {
   const blockId = typeof data.blockId === 'string' && data.blockId.length > 0 ? data.blockId : null;
   const target = blockId ? `${value}#^${blockId}` : value;
   const alias = typeof data.alias === 'string' ? data.alias : '';
-  const hasAlias = alias.length > 0 && alias !== value;
+  // `_aliasWritten` (#227, set by the vendored from-markdown) records that the
+  // source had an alias token, so an alias equal to the target (`[[a|a]]`) is
+  // emitted as written. Without it (hand-built mdast, older producers) the
+  // legacy rule applies: an alias identical to the target is not emitted.
+  const hasAlias = alias.length > 0 && (data._aliasWritten === true || alias !== value);
   const emptyAlias = data._emptyAlias === true;
   const divider = wikiLinkOptions.aliasDivider;
   const aliasPart = hasAlias ? `${divider}${alias}` : emptyAlias ? divider : '';
@@ -401,7 +405,10 @@ export function stringifyMarkdown(root: Root, options: StringifyOptions = {}): s
           // matched from the source, so re-emitting `^id` is lossless by
           // construction — no escaping needed, mirroring `wikiLink`/`wikiEmbed`.
           blockAnchor: (node: any) => `^${node.id}`,
-          wikiLink: (node: any) => `[[${formatWikiLinkBody(node)}]]`,
+          // `data._embed` (#227) marks a `![[file]]` with no `#^blockId`: it stays
+          // an ordinary link node, but the leading `!` is re-emitted here so it
+          // is not split into an escaped `\!` text node plus a link.
+          wikiLink: (node: any) => `${node.data?._embed === true ? '!' : ''}[[${formatWikiLinkBody(node)}]]`,
           // Transclusion/embed (#119): the `!`-prefixed form of a block-scoped
           // wiki-link. `formatWikiLinkBody` requires `data.blockId` be present
           // to have been produced by `resolveWikiEmbeds` in parse.ts in the
