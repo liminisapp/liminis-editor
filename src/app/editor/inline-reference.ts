@@ -113,7 +113,7 @@ export function matchInlineReference(
 }
 
 function toView(resolution: InlineReferenceResolution | null | undefined): InlineReferenceView {
-  if (!resolution || resolution.state !== 'resolved') return { kind: 'unresolved' }
+  if (resolution?.state !== 'resolved') return { kind: 'unresolved' }
   return { kind: 'resolved', label: resolution.label, status: resolution.status }
 }
 

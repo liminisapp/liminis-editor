@@ -68,7 +68,7 @@ describe('[[prefix:id]] wikilink tokenization', () => {
       mdastFromMarkdown(text, {
         extensions: [wikiLinkSyntax(options)],
         mdastExtensions: [wikiLinkFromMarkdown(options)],
-      })
+      } as never)
 
     it('keeps `work:wi-x` as the value when the `|` divider is passed', () => {
       const tree = parse('[[work:wi-x]]', OPTIONS)
