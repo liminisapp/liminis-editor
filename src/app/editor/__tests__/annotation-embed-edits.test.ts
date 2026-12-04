@@ -85,8 +85,8 @@ describe('embed annotation under edits (#222)', () => {
     const { editor } = mount(md);
     wrapNodeInMark(editor, embedKeys(editor)[0], 'a');
     editor.update(() => {
-      const embed = $dfs().map((e) => e.node).filter($isTransclusionNode)[0];
-      embed.remove();
+      const embed = $dfs().map((e) => e.node).find($isTransclusionNode);
+      embed?.remove();
     }, { discrete: true });
 
     expect(hasLiveMark(editor, 'a')).toBe(false);
@@ -137,7 +137,7 @@ describe('embed annotation under edits (#222)', () => {
       return $isMarkNode(n.getParent()) ? n.getKey() : null;
     });
     expect(markedParentKey).toBe(secondEmbedKey);
-    const firstMarked = second.editor.getEditorState().read(() => $isMarkNode($dfs().map((e) => e.node).filter($isTransclusionNode)[0].getParent()));
+    const firstMarked = second.editor.getEditorState().read(() => $isMarkNode($dfs().map((e) => e.node).find($isTransclusionNode)?.getParent() ?? null));
     expect(firstMarked).toBe(false);
   });
 });

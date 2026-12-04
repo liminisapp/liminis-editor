@@ -55,7 +55,7 @@ async function renderEditor(markdown: string, resolve: Resolver, props: Record<s
   return utils;
 }
 
-async function createOn(embedIndex: number, onCreate: (e: AnnotationCreateEvent) => void) {
+async function createOn(embedIndex: number, onCreate: ReturnType<typeof vi.fn>): Promise<AnnotationCreateEvent> {
   const wrapper = document.querySelectorAll('.editor-transclusion')[embedIndex];
   await act(async () => {
     fireEvent.contextMenu(wrapper, { clientX: 5, clientY: 6 });
@@ -72,10 +72,12 @@ async function createOn(embedIndex: number, onCreate: (e: AnnotationCreateEvent)
 
 const DOC = 'Intro paragraph.\n\nSee ![[notes#^abc]] here and again ![[notes#^abc]] there.\n';
 
-describe.each([
+const CASES: [string, Resolver][] = [
   ['resolved', async () => '- [ ] Draft the doc'],
   ['unresolved', async () => null],
-] as const)('embed annotation round trip — %s transclusion', (_state, resolver) => {
+];
+
+describe.each(CASES)('embed annotation round trip — %s transclusion', (_state, resolver) => {
   it('creates on the second of two identical embeds, then re-places and activates it after reload', async () => {
     const onCreate = vi.fn();
     const first = await renderEditor(DOC, resolver, { onCreateAnnotation: onCreate });
