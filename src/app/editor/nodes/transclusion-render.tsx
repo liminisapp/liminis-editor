@@ -12,8 +12,9 @@
  */
 import { createElement, Fragment, type ReactNode } from 'react';
 import { parseMarkdown } from '../../../markdown/parse';
-import { wikiTargetToUrl, wikiLinkTargetToUrl } from '../../../utils/file-types';
+import { wikiTargetToUrl } from '../../../utils/file-types';
 import type { TransclusionBlockType } from '../transclusion-target';
+import { TransclusionWikiLink } from './InlineReferenceChip';
 
 /** A host-injected resolver, matching `EditorHostServices.resolveTransclusion`. */
 export type TransclusionResolver = (file: string, blockId: string) => Promise<string | null>;
@@ -338,16 +339,16 @@ async function renderNode(
       const target = (n.value as string) ?? '';
       const label = data?.alias || target;
       if (!target) return label;
-      return createElement(
-        'a',
-        {
-          key,
-          className: 'editor-link',
-          'data-href': wikiLinkTargetToUrl(target),
-          ...(data?.blockId ? { 'data-block-id': data.blockId } : {}),
-        },
-        label,
-      );
+      // A component rather than a bare <a>: a wikilink whose prefix the host
+      // registered renders as a live inline reference chip (ADR-223), and that
+      // needs the host registry and a subscription lifecycle. Unregistered
+      // targets render the exact same anchor as before.
+      return createElement(TransclusionWikiLink, {
+        key,
+        target,
+        alias: data?.alias,
+        blockId: data?.blockId,
+      });
     }
     default:
       return extractPlainText(n);
