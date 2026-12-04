@@ -29,7 +29,7 @@ import { createTestEditor } from './roundtrip-test-utils';
  * microtask, which would make an immediate `getEditorState().read()` see the
  * pre-import (empty) state.
  */
-function importWithOffsets(markdown: string): Promise<{ spans: OffsetSpan[]; markdown: string; verify: (span: OffsetSpan) => string }> {
+function importWithOffsets(markdown: string): Promise<{ spans: OffsetSpan[]; markdown: string; verify: (span: OffsetSpan) => string; nodeTypes: (span: OffsetSpan) => string }> {
   return new Promise((resolve, reject) => {
     const { editor } = createTestEditor((error) => reject(error));
     const parsed = parseMarkdown(markdown);
@@ -43,7 +43,9 @@ function importWithOffsets(markdown: string): Promise<{ spans: OffsetSpan[]; mar
         onUpdate: () => {
           const verify = (span: OffsetSpan): string =>
             editor.getEditorState().read(() => $getNodeByKey(span.nodeKey)?.getTextContent() ?? '<missing node>');
-          resolve({ spans, markdown, verify });
+          const nodeTypes = (span: OffsetSpan): string =>
+            editor.getEditorState().read(() => $getNodeByKey(span.nodeKey)?.getType() ?? '<missing node>');
+          resolve({ spans, markdown, verify, nodeTypes });
         },
       },
     );
@@ -161,6 +163,50 @@ describe('OffsetSpan recovery (#43 read pathway)', () => {
       expect(spans.length).toBeGreaterThan(0);
       for (const span of spans) {
         expect(verify(span)).toBe(markdown.slice(span.start, span.end));
+      }
+    });
+  });
+
+  // #222: block-transclusion embeds get their own span kind, matched by ordinal.
+  describe('embed spans (#222)', () => {
+    const embedSpans = (spans: OffsetSpan[]): OffsetSpan[] => spans.filter((s) => s.kind === 'embed');
+
+    it('records one embed span per embed, in source order, with ordinals', async () => {
+      const { spans } = await importWithOffsets('a ![[f#^one]] b ![[g#^two]] c ![[f#^one]]\n');
+      const embeds = embedSpans(spans);
+      expect(embeds.map((s) => s.ordinal)).toEqual([0, 1, 2]);
+      expect(embeds[0].start).toBeLessThan(embeds[1].start);
+      expect(embeds[1].start).toBeLessThan(embeds[2].start);
+    });
+
+    it('maps each embed span to a TransclusionNode key', async () => {
+      const { spans, nodeTypes } = await importWithOffsets('![[f#^one]]\n');
+      const embeds = embedSpans(spans);
+      expect(embeds).toHaveLength(1);
+      expect(nodeTypes(embeds[0])).toBe('transclusion');
+    });
+
+    it('records aliased embeds', async () => {
+      const { spans } = await importWithOffsets('x ![[f#^one|Alias]] y ![[g#^two]]\n');
+      expect(embedSpans(spans).map((s) => s.ordinal)).toEqual([0, 1]);
+    });
+
+    it('records embeds in table cells and list items', async () => {
+      const { spans } = await importWithOffsets('| a |\n| - |\n| ![[f#^one]] |\n\n- ![[g#^two]]\n');
+      expect(embedSpans(spans).map((s) => s.ordinal)).toEqual([0, 1]);
+    });
+
+    it('keeps source-order ordinals when a footnote definition is relocated', async () => {
+      const { spans } = await importWithOffsets('![[f#^one]][^1]\n\n[^1]: note ![[g#^two]]\n\n![[h#^three]]\n');
+      const embeds = embedSpans(spans);
+      expect(embeds.map((s) => s.ordinal)).toEqual([0, 1, 2]);
+      expect(embeds.map((s) => s.start)).toEqual([...embeds.map((s) => s.start)].sort((a, b) => a - b));
+    });
+
+    it('does not tag text spans', async () => {
+      const { spans } = await importWithOffsets('a ![[f#^one]] b\n');
+      for (const span of spans.filter((s) => s.kind !== 'embed')) {
+        expect(span.ordinal).toBeUndefined();
       }
     });
   });

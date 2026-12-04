@@ -95,8 +95,28 @@ export interface OffsetSpan {
   start: number;
   /** Exclusive end offset into the raw markdown text this document was parsed from. */
   end: number;
-  /** The Lexical TextNode key whose text content spans this raw-markdown range. */
+  /**
+   * The Lexical node key this range maps to: a `TextNode` for ordinary spans,
+   * or a `TransclusionNode` when `kind === 'embed'`.
+   */
   nodeKey: string;
+  /**
+   * `'embed'` marks a block-transclusion (`![[file#^id]]`) span (#222). Absent
+   * on every text span, so text consumers that never look at it are unchanged
+   * — `pointAtMarkdownOffset` skips embed spans explicitly.
+   *
+   * An embed span's `start`/`end` are the mdast `position` of the `[[…]]`
+   * part in *normalised* markdown coordinates (the leading `!` is not covered,
+   * and `|alias` normalisation shifts offsets), so they are NOT reliable for
+   * offset matching. Embed placement matches by {@link ordinal} instead.
+   */
+  kind?: 'embed';
+  /**
+   * Zero-based source-order index of this embed among all embed spans of the
+   * parse (only on `kind: 'embed'` spans). Assigned after the source-order sort,
+   * so relocation of footnote definitions cannot disturb it.
+   */
+  ordinal?: number;
 }
 
 // Set only while a *WithOffsets import is running, so convertText/convertInlineCode
@@ -135,6 +155,22 @@ function recordOffsetSpan(
   offsetSpanCollector.push({ start, end, nodeKey: textNode.getKey() });
 }
 
+/**
+ * Record an embed span for a freshly-built `TransclusionNode` (#222). Unlike
+ * {@link recordOffsetSpan} there is no width check: an embed has no text
+ * content to correspond one-for-one with, and placement matches by ordinal.
+ */
+function recordEmbedSpan(
+  position: { start?: { offset?: number }; end?: { offset?: number } } | undefined,
+  node: TransclusionNode
+): void {
+  if (!offsetSpanCollector) return;
+  const start = position?.start?.offset;
+  const end = position?.end?.offset;
+  if (start == null || end == null) return;
+  offsetSpanCollector.push({ start, end, nodeKey: node.getKey(), kind: 'embed' });
+}
+
 // Convert mdast tree to Lexical editor state
 export function importMarkdownToLexical(
   editor: LexicalEditor,
@@ -162,6 +198,10 @@ export function importMarkdownToLexicalInEditorStateWithOffsets(root: Root): Off
     offsetSpanCollector = previousCollector;
   }
   spans.sort((a, b) => a.start - b.start);
+  let ordinal = 0;
+  for (const span of spans) {
+    if (span.kind === 'embed') span.ordinal = ordinal++;
+  }
   return spans;
 }
 
@@ -431,7 +471,9 @@ function convertBlockNode(node: Content): LexicalBlockNode[] {
       const target = wikiEmbed.value || '';
       const blockId = wikiEmbed.data?.blockId;
       if (target && blockId) {
-        paragraph.append($createTransclusionNodeFromMdast(target, blockId, wikiEmbed.data));
+        const embed = $createTransclusionNodeFromMdast(target, blockId, wikiEmbed.data);
+        recordEmbedSpan((wikiEmbed as { position?: Content['position'] }).position, embed);
+        paragraph.append(embed);
       } else {
         // Malformed (missing target or blockId): degrade to inert text
         // rather than an empty paragraph, which would silently drop the
@@ -1128,7 +1170,9 @@ function convertInlineNode(node: PhrasingContent): (TextNode | LinkNode | ImageN
         return [$createTextNode(`![[${fragment}]]`)];
       }
 
-      return [$createTransclusionNodeFromMdast(target, blockId, wikiEmbed.data)];
+      const embed = $createTransclusionNodeFromMdast(target, blockId, wikiEmbed.data);
+      recordEmbedSpan((wikiEmbed as { position?: Content['position'] }).position, embed);
+      return [embed];
     }
     case 'html': {
       // Check for inline equation: $...$
