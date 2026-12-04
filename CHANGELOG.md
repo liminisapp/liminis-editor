@@ -3,6 +3,21 @@
 All notable changes to `@liminis/editor` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **The editor context menu now opens on block transclusions
+  (`![[file#^id]]`).** Right-clicking a transclusion — its content, the `↗`
+  badge, or a nested link, in any state, editable or read-only — previously
+  gave the native menu. It now offers "Chat about this…" (with the transcluded
+  text) and the `correction` entry. New optional props
+  `transclusionContextMenuItems` and `onTransclusionContextMenu` let a host add
+  items, optionally scoped by `TransclusionBlockType`, and learn which
+  transclusion was targeted (`TransclusionTarget`). Hosts that pass neither see
+  no change to text-selection menus. Annotation kinds other than `correction`
+  are not offered on transclusions. See ADR-219.
+
 ## 0.8.1 — 2026-11-19
 
 ### Internal

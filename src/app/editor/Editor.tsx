@@ -53,6 +53,7 @@ import { OutlinePlugin } from './OutlinePlugin';
 import type { DocumentOutlineHandle } from './documentOutlineHandle';
 import { SelectionContextMenuPlugin } from './SelectionContextMenuPlugin';
 import type { SelectionContextMenuEvent } from './SelectionContextMenuPlugin';
+import type { TransclusionContextMenuEvent, TransclusionContextMenuItem } from './transclusion-target';
 import { CorrectionPanelPlugin } from './CorrectionPanelPlugin';
 import { AmbientCorrectionPlugin, type SweepFn } from './AmbientCorrectionPlugin';
 import { AssetContext, createAssetContextValue } from './AssetContext';
@@ -113,6 +114,10 @@ interface EditorProps {
   onChange: (markdown: string) => void;
   onCursorChange?: (cursor: CursorState) => void;
   onSelectionContextMenu?: (event: SelectionContextMenuEvent) => void;
+  /** Host-registered context-menu items shown on block transclusions (#219). */
+  transclusionContextMenuItems?: TransclusionContextMenuItem[];
+  /** Called when the context menu opens on a block transclusion (#219). */
+  onTransclusionContextMenu?: (event: TransclusionContextMenuEvent) => void;
   assetBaseUri?: string;
   documentDirUri?: string;
   imagePathResolution?: ImagePathResolution;
@@ -664,6 +669,8 @@ export function Editor({
   onChange,
   onCursorChange,
   onSelectionContextMenu,
+  transclusionContextMenuItems,
+  onTransclusionContextMenu,
   assetBaseUri,
   documentDirUri,
   imagePathResolution,
@@ -894,6 +901,8 @@ export function Editor({
             {documentOutlineHandle && <OutlinePlugin handle={documentOutlineHandle} />}
             <SelectionContextMenuPlugin
               onSelectionContextMenu={onSelectionContextMenu}
+              transclusionContextMenuItems={transclusionContextMenuItems}
+              onTransclusionContextMenu={onTransclusionContextMenu}
               // Only kinds that actually ask for a context-menu affordance:
               // with none configured, or one on another surface, AnnotationPlugin
               // would decline the command anyway, and dispatching from here would

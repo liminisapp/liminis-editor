@@ -35,6 +35,12 @@ export type { CursorState } from './app/App'
 export { Editor } from './app/editor'
 export type { SweepFn } from './app/editor/AmbientCorrectionPlugin'
 export type { SelectionContextMenuEvent } from './app/editor/SelectionContextMenuPlugin'
+export type {
+  TransclusionBlockType,
+  TransclusionTarget,
+  TransclusionContextMenuItem,
+  TransclusionContextMenuEvent,
+} from './app/editor/transclusion-target'
 
 // --- Document outline (issue #69, markdown-derived path issue #84) --------
 // `createDocumentOutlineHandle()` makes the controller shared between one

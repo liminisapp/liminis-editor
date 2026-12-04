@@ -17,6 +17,7 @@ import {
   type TransclusionRenderState,
 } from './transclusion-render';
 import { renderTransclusionLoading } from './transclusion-loading';
+import { deleteTransclusionSnapshot, setTransclusionSnapshot } from './transclusion-registry';
 
 interface TransclusionComponentProps {
   file: string;
@@ -30,7 +31,7 @@ interface TransclusionComponentProps {
 // keystroke per visible reference.
 const RESOLVE_DEBOUNCE_MS = 300;
 
-export default function TransclusionComponent({ file, blockId }: TransclusionComponentProps): JSX.Element {
+export default function TransclusionComponent({ file, blockId, nodeKey }: TransclusionComponentProps): JSX.Element {
   const [editor] = useLexicalComposerContext();
   const { resolveTransclusion } = useEditorHost();
   const [state, setState] = useState<TransclusionRenderState | null>(null);
@@ -74,6 +75,29 @@ export default function TransclusionComponent({ file, blockId }: TransclusionCom
       unregister();
     };
   }, [editor, file, blockId, resolveTransclusion]);
+
+  // Publish what is on screen so the context-menu plugin can read it
+  // synchronously (#219). Nothing is published until the first resolve commits,
+  // so a menu opened before that sees no snapshot; the entry is removed on
+  // unmount. `file` and `blockId` are immutable on `TransclusionNode` (it has
+  // no setters for them), so a different target is a different node and a
+  // remount: a snapshot is never paired with another target's identity. `state`
+  // is not reset to null while mounted — it keeps the last committed result
+  // until the next resolve replaces it.
+  useEffect(() => {
+    if (state === null) {
+      deleteTransclusionSnapshot(editor, nodeKey);
+      return;
+    }
+    setTransclusionSnapshot(
+      editor,
+      nodeKey,
+      state.kind === 'resolved'
+        ? { kind: 'resolved', plainText: state.plainText, blockType: state.blockType }
+        : { kind: state.kind },
+    );
+  }, [editor, nodeKey, state]);
+  useEffect(() => () => deleteTransclusionSnapshot(editor, nodeKey), [editor, nodeKey]);
 
   if (state === null) {
     return renderTransclusionLoading() as JSX.Element;

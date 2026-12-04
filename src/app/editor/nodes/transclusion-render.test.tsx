@@ -236,3 +236,57 @@ describe('transclusion source badge (#192)', () => {
     expect(h).not.toContain('page#heading.md');
   });
 });
+
+describe('resolved-state metadata (#219)', () => {
+  async function resolved(raw: string | null) {
+    const result = await resolveAndRenderTransclusion('f.md', 'ID', async () => raw, []);
+    return result;
+  }
+
+  it.each([
+    ['plain prose ^ID', 'paragraph', 'plain prose'],
+    ['## Heading text ^ID', 'heading', 'Heading text'],
+    ['- [ ] do the thing ^ID', 'task-item', 'do the thing'],
+    ['- [x] done thing ^ID', 'task-item', 'done thing'],
+    ['- plain bullet ^ID', 'list-item', 'plain bullet'],
+    ['```\ncode here\n```', 'code', 'code here'],
+    ['> quoted ^ID', 'blockquote', 'quoted'],
+  ])('derives blockType and plainText for %j', async (raw, blockType, plainText) => {
+    const result = await resolved(raw);
+    expect(result.kind).toBe('resolved');
+    if (result.kind !== 'resolved') return;
+    expect(result.blockType).toBe(blockType);
+    expect(result.plainText).toBe(plainText);
+  });
+
+  it('classifies other block shapes as "other"', async () => {
+    const result = await resolved('---');
+    expect(result.kind === 'resolved' && result.blockType).toBe('other');
+  });
+
+  it('keeps link labels but drops the nested embed text and badge glyph', async () => {
+    const nested: TransclusionResolver = async (file) =>
+      file === 'outer.md' ? 'see [[other|Other]] and ![[inner#^X]] end' : 'INNER TEXT';
+    const result = await resolveAndRenderTransclusion('outer.md', 'ID', nested, []);
+    expect(result.kind).toBe('resolved');
+    if (result.kind !== 'resolved') return;
+    expect(result.plainText).toContain('Other');
+    expect(result.plainText).not.toContain('INNER TEXT');
+    expect(result.plainText).not.toContain('↗');
+  });
+
+  it('joins list items with newlines and excludes bullet glyphs', async () => {
+    const result = await resolved('- one\n- two');
+    expect(result.kind === 'resolved' && result.plainText).toBe('one\ntwo');
+  });
+
+  it('separates a list item from its nested sublist with newlines', async () => {
+    const result = await resolved('- parent\n  - child\n  - other child\n- sibling');
+    expect(result.kind === 'resolved' && result.plainText).toBe('parent\nchild\nother child\nsibling');
+  });
+
+  it('has no metadata on non-resolved states', async () => {
+    const result = await resolveAndRenderTransclusion('f.md', 'ID', undefined, []);
+    expect(result).toEqual({ kind: 'unresolved' });
+  });
+});
