@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useHostMessages } from '../../host/messages';
+import { matchInlineReference, useInlineReferenceIndex } from './inline-reference';
 
 interface LinkClickPluginProps {
   /** When false (read-only mode), clicks follow links immediately without requiring modifier key */
@@ -27,6 +28,7 @@ interface LinkClickPluginProps {
 export function LinkClickPlugin({ editable = true }: LinkClickPluginProps) {
   const [editor] = useLexicalComposerContext();
   const { openLink } = useHostMessages();
+  const inlineReferences = useInlineReferenceIndex();
 
   useEffect(() => {
     const rootElement = editor.getRootElement();
@@ -37,6 +39,22 @@ export function LinkClickPlugin({ editable = true }: LinkClickPluginProps) {
       const target = event.target as HTMLElement;
       const linkElement = target.closest('a');
       if (!linkElement) return;
+
+      // A registered inline reference chip belongs to the host (ADR-223):
+      // InlineReferencePlugin calls the host's click handler, and this file
+      // flow must never run for it.
+      if (
+        linkElement.getAttribute('data-wiki-link') === 'true' &&
+        matchInlineReference(
+          {
+            url: linkElement.getAttribute('data-wiki-target') ?? linkElement.getAttribute('data-href'),
+            blockId: linkElement.getAttribute('data-block-id'),
+          },
+          inlineReferences,
+        )
+      ) {
+        return;
+      }
 
       // Check for modifier key (Cmd on Mac, Ctrl on Windows/Linux)
       const isModifierClick = event.metaKey || event.ctrlKey;
@@ -104,7 +122,7 @@ export function LinkClickPlugin({ editable = true }: LinkClickPluginProps) {
       rootElement.classList.remove('modifier-held');
       rootElement.classList.remove('links-clickable');
     };
-  }, [editor, editable, openLink]);
+  }, [editor, editable, openLink, inlineReferences]);
 
   return null;
 }
