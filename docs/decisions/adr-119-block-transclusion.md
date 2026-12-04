@@ -252,3 +252,12 @@ entirely when absent, rather than sending `blockId: undefined`.
   follows)
 - `docs/decisions/adr-075.md` (the host-seam / persistence boundary and
   closed `exports` map this issue's resolver and node registration follow)
+
+> **Amended 2026-12-04 (#227) — FR-013 no longer degrades `![[file]]` to an
+> escaped `!` plus a link.** A whole-file `![[file]]` with no `#^id` is still not
+> a transclusion and still never becomes a `wikiEmbed`. But the post-process no
+> longer restores a literal `!` text node in front of the `wikiLink`: it drops
+> the sentinel and sets `data._embed = true` on the link, and the stringifier
+> re-emits the `!`. The old degradation made `![[image.png]]` save as
+> `\![image.png](image.png)` — the embed marker destroyed. An explicitly escaped
+> `\![[file]]` is unchanged (text `!` plus a plain link). See ADR-227.

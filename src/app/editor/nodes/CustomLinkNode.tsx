@@ -1,7 +1,39 @@
 import { LinkNode, SerializedLinkNode } from '@lexical/link';
-import { DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
+import { $isElementNode, $isTextNode, DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
+
+/**
+ * What the author actually wrote inside `[[…]]`, plus a snapshot of the
+ * derived link state it was recorded alongside (#227).
+ *
+ * The first group is the *original wikilink text*: an unedited genuine
+ * wikilink is re-emitted from it byte-for-byte, independent of the shape of
+ * the derived `url`. The second group is the *snapshot* used to decide, at
+ * export, whether the user has since edited the link (any difference means the
+ * record is stale and is ignored — "an edited link is re-derived", ADR-227).
+ *
+ * Absent (`null`) on a link that was not imported from `[[…]]` syntax, and on
+ * state saved before this field existed — both take the derivation path.
+ */
+export interface WikiLinkSource {
+  /** Raw target as written, including any `.md` suffix, excluding `#^blockId` and alias. */
+  target: string;
+  /** `#^blockId` fragment, if written. */
+  blockId?: string;
+  /** Alias as written; present means an alias token was written (`''` = empty alias `[[t|]]`). */
+  alias?: string;
+  /** The link was written as `![[…]]` (embed marker without a block id). */
+  embed?: true;
+  /** Snapshot: `getURL()` when recorded. */
+  url: string;
+  /** Snapshot: `getTextContent()` when recorded. */
+  text: string;
+  /** Snapshot: signature of every child's text format when recorded (see `linkFormatSignature`). */
+  formats: string;
+}
 
 export type SerializedCustomLinkNode = SerializedLinkNode & {
+  /** Original wikilink text record (#227). Omitted when absent. */
+  wikiSource?: WikiLinkSource;
   wikiAliasState?: 'empty';
   wikiLinkOrigin?: true;
   /** Obsidian-style `#^blockId` fragment (#119), carried as a field separate
@@ -38,6 +70,12 @@ export class CustomLinkNode extends LinkNode {
    * @internal
    */
   __blockId: string | null;
+  /**
+   * Original wikilink text and the derived state it was recorded alongside
+   * (#227). `null` when the link was not imported from `[[…]]` syntax.
+   * @internal
+   */
+  __wikiSource: WikiLinkSource | null;
 
   constructor(
     url: string,
@@ -48,6 +86,7 @@ export class CustomLinkNode extends LinkNode {
     this.__wikiAliasState = null;
     this.__wikiLinkOrigin = false;
     this.__blockId = null;
+    this.__wikiSource = null;
   }
 
   static getType(): string {
@@ -63,6 +102,7 @@ export class CustomLinkNode extends LinkNode {
     cloned.__wikiAliasState = node.__wikiAliasState;
     cloned.__wikiLinkOrigin = node.__wikiLinkOrigin;
     cloned.__blockId = node.__blockId;
+    cloned.__wikiSource = node.__wikiSource;
     return cloned;
   }
 
@@ -206,6 +246,9 @@ export class CustomLinkNode extends LinkNode {
     if (serializedNode.blockId) {
       node.__blockId = serializedNode.blockId;
     }
+    if (serializedNode.wikiSource) {
+      node.__wikiSource = { ...serializedNode.wikiSource };
+    }
     node.setFormat(serializedNode.format);
     node.setIndent(serializedNode.indent);
     node.setDirection(serializedNode.direction);
@@ -220,6 +263,7 @@ export class CustomLinkNode extends LinkNode {
       wikiAliasState: this.__wikiAliasState ?? undefined,
       wikiLinkOrigin: this.__wikiLinkOrigin ? true : undefined,
       blockId: this.__blockId ?? undefined,
+      wikiSource: this.__wikiSource ? { ...this.__wikiSource } : undefined,
     };
   }
 
@@ -248,6 +292,15 @@ export class CustomLinkNode extends LinkNode {
 
   getBlockId(): string | null {
     return this.__blockId;
+  }
+
+  setWikiSource(source: WikiLinkSource | null): void {
+    const writable = this.getWritable();
+    writable.__wikiSource = source;
+  }
+
+  getWikiSource(): WikiLinkSource | null {
+    return this.getLatest().__wikiSource ?? null;
   }
 }
 
@@ -286,4 +339,60 @@ export function $createCustomLinkNode(
 
 export function $isCustomLinkNode(node: LexicalNode | null | undefined): node is CustomLinkNode {
   return node instanceof CustomLinkNode;
+}
+
+/**
+ * Signature of the link's text formatting, e.g. `0,1` for a plain run followed
+ * by a bold one. A non-text leaf contributes `x`. Part of the edit-detection
+ * snapshot: toggling bold on the link text changes it (#227).
+ *
+ * Deliberately blind to *how* the runs are split: element wrappers (a live
+ * annotation `MarkNode`) are descended into and consecutive runs with the same
+ * format are merged. Wrapping part of the link text in a mark splits one
+ * `TextNode` into several same-format siblings, and a mark must never change
+ * what is serialized — `mark-transparency-corpus.test.ts`.
+ */
+function linkFormatSignature(link: CustomLinkNode): string {
+  const runs: string[] = [];
+  const visit = (node: LexicalNode): void => {
+    if ($isTextNode(node)) {
+      runs.push(String(node.getFormat()));
+    } else if ($isElementNode(node)) {
+      node.getChildren().forEach(visit);
+    } else {
+      runs.push('x');
+    }
+  };
+  link.getChildren().forEach(visit);
+  return runs.filter((run, i) => i === 0 || run !== runs[i - 1] || run === 'x').join(',');
+}
+
+/**
+ * The derived state a {@link WikiLinkSource} is recorded alongside. Call after
+ * the link's children have been appended.
+ */
+export function $wikiLinkSnapshot(link: CustomLinkNode): Pick<WikiLinkSource, 'url' | 'text' | 'formats'> {
+  return {
+    url: link.getURL(),
+    text: link.getTextContent(),
+    formats: linkFormatSignature(link),
+  };
+}
+
+/**
+ * The link's original wikilink text record, or `null` when there is none or it
+ * is stale. Stale means the user changed the link since it was recorded — its
+ * URL, visible text, text formatting or block id no longer match the snapshot
+ * — in which case the record must not be reused and export re-derives the
+ * link from its current state (ADR-227, FR-006).
+ */
+export function $getCurrentWikiSource(link: CustomLinkNode): WikiLinkSource | null {
+  const source = link.getWikiSource();
+  if (!source) return null;
+  const now = $wikiLinkSnapshot(link);
+  if (now.url !== source.url || now.text !== source.text || now.formats !== source.formats) {
+    return null;
+  }
+  if ((link.getBlockId() ?? null) !== (source.blockId ?? null)) return null;
+  return source;
 }

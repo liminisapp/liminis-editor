@@ -87,3 +87,73 @@ describe('CustomLinkNode blockId (#119)', () => {
     });
   });
 });
+
+describe('CustomLinkNode wikiSource (#227)', () => {
+  const source = {
+    target: 'data.json',
+    blockId: 'b1',
+    alias: 'My data',
+    url: 'data.json',
+    text: 'My data',
+    formats: '0',
+  };
+
+  it('defaults to null', () => {
+    withEditor(() => {
+      expect($createCustomLinkNode('data.json').getWikiSource()).toBe(null);
+    });
+  });
+
+  it('get/setWikiSource round-trips a value', () => {
+    withEditor(() => {
+      const link = $createCustomLinkNode('data.json');
+      link.setWikiSource(source);
+      expect(link.getWikiSource()).toEqual(source);
+      link.setWikiSource(null);
+      expect(link.getWikiSource()).toBe(null);
+    });
+  });
+
+  it('clone() preserves the record', () => {
+    withEditor(() => {
+      const link = $createCustomLinkNode('data.json');
+      link.setWikiSource(source);
+      expect(CustomLinkNode.clone(link).getWikiSource()).toEqual(source);
+    });
+  });
+
+  it('exportJSON/importJSON round-trips the record', () => {
+    withEditor(() => {
+      const link = $createCustomLinkNode('data.json');
+      link.setWikiSource(source);
+      const json = link.exportJSON();
+      expect(json.wikiSource).toEqual(source);
+      expect(CustomLinkNode.importJSON(json).getWikiSource()).toEqual(source);
+    });
+  });
+
+  it('exportJSON omits the record when absent', () => {
+    withEditor(() => {
+      const json = $createCustomLinkNode('data.json').exportJSON();
+      expect('wikiSource' in json && json.wikiSource !== undefined).toBe(false);
+    });
+  });
+
+  it('importJSON of state saved before the field existed yields no record', () => {
+    withEditor(() => {
+      const json = $createCustomLinkNode('data.json').exportJSON();
+      delete (json as { wikiSource?: unknown }).wikiSource;
+      expect(CustomLinkNode.importJSON(json).getWikiSource()).toBe(null);
+    });
+  });
+
+  it('a link created from pasted HTML has no record', () => {
+    withEditor(() => {
+      const a = document.createElement('a');
+      a.setAttribute('href', 'data.json');
+      const conv = CustomLinkNode.importDOM()?.a(a)?.conversion(a);
+      const node = conv?.node as CustomLinkNode;
+      expect(node.getWikiSource()).toBe(null);
+    });
+  });
+});

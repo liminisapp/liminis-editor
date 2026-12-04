@@ -45,8 +45,14 @@ export type { SerializedC4Node } from './C4Node';
 export { FrontmatterNode, $createFrontmatterNode, $isFrontmatterNode } from './FrontmatterNode';
 export type { SerializedFrontmatterNode } from './FrontmatterNode';
 
-export { CustomLinkNode, $createCustomLinkNode, $isCustomLinkNode } from './CustomLinkNode';
-export type { SerializedCustomLinkNode } from './CustomLinkNode';
+export {
+  CustomLinkNode,
+  $createCustomLinkNode,
+  $isCustomLinkNode,
+  $wikiLinkSnapshot,
+  $getCurrentWikiSource,
+} from './CustomLinkNode';
+export type { SerializedCustomLinkNode, WikiLinkSource } from './CustomLinkNode';
 
 export { CustomListNode, $createCustomListNode, $isCustomListNode } from './CustomListNode';
 export type { SerializedCustomListNode } from './CustomListNode';

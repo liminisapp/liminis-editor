@@ -8,7 +8,7 @@
  * package would silently get different — and wrong — wiki-link behaviour inside
  * markdown tables (#347). Vendoring makes the package self-contained.
  *
- * Five deliberate divergences from upstream:
+ * Six deliberate divergences from upstream:
  *   1. The trailing-backslash strip (see `exitWikiLink`), previously carried as
  *      `liminis-app/patches/mdast-util-wiki-link@0.1.2.patch` in `verveguy/liminis`.
  *   2. Real types instead of `any` on the public option and node shapes.
@@ -21,6 +21,11 @@
  *      `data.permalink`/`data.exists` are computed from the file target alone.
  *      An ordinary heading anchor (`#heading`, no caret) is untouched — this
  *      only matches the caret-prefixed block-id form.
+ *   6. `data._aliasWritten` is set to `true` whenever an alias token was
+ *      present in the source (#227). Upstream overwrites `data.alias` with
+ *      `alias ?? value`, which erases whether the author wrote `[[a|a]]` or
+ *      `[[a]]`; this flag keeps that distinction so a serializer can emit the
+ *      alias exactly as written. It is also set for an empty alias (`[[a|]]`).
  *
  * Nothing else about the parse behaviour changes: `value`, `data.alias`,
  * `data.permalink`, `data.exists`, `data.hName`, `data.hProperties` and
@@ -46,6 +51,8 @@ interface WikiLinkNode {
     exists: boolean | null
     /** Obsidian-style `#^blockId` fragment split off `value`, if present (#119). */
     blockId?: string | null
+    /** `true` when the source had an alias token, even one equal to the target or empty (#227). */
+    _aliasWritten?: boolean
     hName?: string
     hProperties?: { className: string; href: string }
     hChildren?: { type: 'text'; value: string }[]
@@ -122,7 +129,10 @@ export function fromMarkdown(opts: WikiLinkFromMarkdownOptions = {}) {
   }
 
   function exitWikiLinkAlias(this: WikiLinkCompileContext, token: unknown): void {
-    top(this.stack).data.alias = this.sliceSerialize(token)
+    const data = top(this.stack).data
+    data.alias = this.sliceSerialize(token)
+    // Liminis divergence (#227): remember that an alias was written at all.
+    data._aliasWritten = true
   }
 
   function exitWikiLinkTarget(this: WikiLinkCompileContext, token: unknown): void {

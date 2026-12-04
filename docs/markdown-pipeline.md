@@ -132,7 +132,13 @@ mdast node:
 ```
 
 `data.alias` is the display text — it falls back to the target when no explicit
-alias is given, which is upstream behaviour and occasionally surprising.
+alias is given, which is upstream behaviour and occasionally surprising. Because
+of that fallback `[[a]]` and `[[a|a]]` yield the same `alias`, so the vendored
+`mdast-util-wiki-link` also sets `data._aliasWritten = true` whenever an alias
+token was present in the source (#227). `stringifyMarkdown` uses it to emit an
+alias equal to the target (`[[a|a]]` stays `[[a|a]]`); without the flag
+(hand-built mdast) an alias identical to the target is still omitted, as before.
+The vendored `wikiLinkToMarkdown` does not read it.
 
 ### The pipe-in-tables problem (#347)
 
@@ -246,8 +252,12 @@ content in place of the reference, not a link. It parses to a distinct
 ```
 
 `![[file]]` with no `#^id` fragment (whole-file transclusion) is not a
-supported construct — the parser leaves it as an ordinary `[[file]]` link
-(no embedding), never a `wikiEmbed`.
+transclusion — the parser leaves it as an ordinary `wikiLink` (no embedding),
+never a `wikiEmbed`. Since #227 that link carries `data._embed = true` so the
+`!` is not lost: `stringifyMarkdown` re-emits it, and `![[image.png]]`
+round-trips byte-identically instead of becoming an escaped `\!` followed by a
+link. An explicitly escaped `\![[file]]` never gets the flag — it stays text
+`!` plus a plain `wikiLink`. Rendering `![[file]]` as an embed is not done.
 
 ### Why `wikiEmbed` is a separate node type, not a field on `wikiLink`
 
@@ -281,9 +291,10 @@ raw substring `![[`), and would prevent the image construct — which needs
 the literal `!` — from ever being tried.
 
 After parsing, a post-process retypes a sentinel-preceded `wikiLink` node to
-`wikiEmbed` only when it carries a `blockId`; otherwise the literal `!` is
-restored and the node stays an ordinary `wikiLink` (`![[file]]` with no id
-degrades to a plain link, per the "not a supported construct" rule above).
+`wikiEmbed` only when it carries a `blockId`; otherwise the sentinel is dropped
+and the node stays an ordinary `wikiLink` marked `data._embed = true`
+(`![[file]]` with no id is not an embed, per the rule above, but keeps its
+`!` — ADR-227).
 The swap is one codepoint for one codepoint, so it needs no offset-remapping
 the way the pipe-escaping/empty-alias-normalization pre-passes above do.
 

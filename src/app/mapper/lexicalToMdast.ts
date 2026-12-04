@@ -46,7 +46,9 @@ import {
   C4Node,
   FrontmatterNode,
   DefinitionListNode,
+  $getCurrentWikiSource,
 } from '../editor/nodes';
+import type { CustomLinkNode } from '../editor/nodes';
 import type {
   Root,
   Content,
@@ -2068,6 +2070,10 @@ interface WikiLinkMdast {
     _emptyAlias?: boolean;
     _noAlias?: boolean;
     blockId?: string;
+    /** An alias was written in the source, even one equal to the target (#227). */
+    _aliasWritten?: boolean;
+    /** Written as `![[…]]` without a block id (#227). */
+    _embed?: boolean;
   };
 }
 
@@ -2201,6 +2207,50 @@ function convertLinkNode(node: ElementNode): Link | WikiLinkMdast {
   // (`getWikiLinkOrigin()`) — an opted-out host must not corrupt a document's
   // existing `[[...]]` links, only stop creating new ones.
   const isGenuineWikiLink = linkNode.getWikiLinkOrigin?.() ?? false;
+
+  // Recorded original text (#227, ADR-227). A genuine, untitled, *unedited*
+  // wikilink is re-emitted from exactly what the author wrote — target
+  // (`.md` suffix and all), `#^blockId`, alias (and whether one was written)
+  // and the `!` of an embed marker — without consulting `isWikiLinkUrl`, so a
+  // link to `data.json` or `image.png` is not rewritten as a markdown link or
+  // autolink. Independent of `wikiLinkPromotionMode`, like every genuine
+  // wikilink (#951). An edited link has a stale record, `$getCurrentWikiSource`
+  // returns null, and the derivation below runs unchanged.
+  if (isGenuineWikiLink && !linkNode.getTitle()) {
+    const source = $getCurrentWikiSource(node as unknown as CustomLinkNode);
+    if (source) {
+      const data: NonNullable<WikiLinkMdast['data']> = {};
+      if (source.alias === undefined) {
+        data._noAlias = true;
+      } else {
+        data._aliasWritten = true;
+        if (source.alias === '') {
+          data._emptyAlias = true;
+        } else {
+          data.alias = source.alias;
+          // Annotate mode: the alias is the only slot that can carry the
+          // sentinel tokens, so for a link that *has* an alias they replace it
+          // (as the derivation path does). A recorded alias-less link gets
+          // none — inventing an alias would change bytes outside the bracketed
+          // span; the same documented gap as in the derivation path below.
+          const plain = node.getTextContent();
+          if (linkChildren.map((child) => child.getTextContent()).join('') === plain) {
+            const augmented = linkChildren
+              .map((child) => ($isTextNode(child) ? sentinelAugmentedText(child) : child.getTextContent()))
+              .join('');
+            if (augmented !== plain) {
+              const first = linkChildren[0];
+              data.alias = formatAliasWithMarkers(augmented, $isTextNode(first) ? first.getFormat() : 0);
+            }
+          }
+        }
+      }
+      if (source.blockId) data.blockId = source.blockId;
+      if (source.embed) data._embed = true;
+      return { type: 'wikiLink', value: source.target, data };
+    }
+  }
+
   if ((wikiLinkPromotionMode === 'promote' || isGenuineWikiLink) && isWikiLinkUrl(url) && !linkNode.getTitle()) {
     // Convert URL back to wiki-link target
     let target: string;
