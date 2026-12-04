@@ -2624,6 +2624,57 @@ body {
   }
 }
 
+/* Embed markers (#222): a mark wrapping a block transclusion. The embed paints
+   its own background, so the highlight/squiggle look is expressed as an outline
+   around the whole embed instead. Solid for `highlight`, dashed for `squiggle`.
+   Painted outside the box (positive offset) so it also reads on the embed's
+   dashed-red unresolved/circular/depth-exceeded states. */
+.annotation-mark-embed {
+  background-color: transparent;
+  text-decoration: none;
+  outline: 2px solid oklch(0.72 0.14 95 / 0.85);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.annotation-mark-embed.annotation-mark-squiggle {
+  outline-style: dashed;
+  outline-color: oklch(0.60 0.19 25);
+}
+
+.annotation-mark-embed.annotation-mark-active {
+  background-color: transparent;
+  box-shadow: 0 0 0 4px oklch(0.82 0.16 95 / 0.35);
+  outline-width: 3px;
+}
+
+.annotation-mark-embed.annotation-mark-squiggle.annotation-mark-active {
+  box-shadow: 0 0 0 4px oklch(0.70 0.19 25 / 0.22);
+}
+
+.annotation-mark-embed:focus-visible {
+  outline: 3px solid var(--liminis-editor-link);
+  outline-offset: 2px;
+}
+
+.dark .annotation-mark-embed {
+  background-color: transparent;
+  outline-color: oklch(0.78 0.14 95 / 0.8);
+}
+
+.dark .annotation-mark-embed.annotation-mark-squiggle {
+  outline-color: oklch(0.70 0.18 25);
+}
+
+.dark .annotation-mark-embed.annotation-mark-active {
+  background-color: transparent;
+  box-shadow: 0 0 0 4px oklch(0.78 0.16 95 / 0.3);
+}
+
+.dark .annotation-mark-embed.annotation-mark-squiggle.annotation-mark-active {
+  box-shadow: 0 0 0 4px oklch(0.70 0.19 25 / 0.3);
+}
+
 /* ===== Document Outline Styles ===== */
 
 .editor-outline {

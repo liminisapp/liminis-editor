@@ -62,12 +62,14 @@ import {
   type LexicalEditor,
   type LexicalNode,
 } from 'lexical';
-import { $isMarkNode, $unwrapMarkNode, $wrapSelectionInMarkNode, MarkNode } from '@lexical/mark';
+import { $createMarkNode, $isMarkNode, $unwrapMarkNode, $wrapSelectionInMarkNode, MarkNode } from '@lexical/mark';
 import { captureAnchor, type Anchor, type AnchorFields, type AnchorRange } from '../../annotations/anchor-model';
 import { locateInSpan } from '../../annotations/anchor-align';
 import type { OffsetSpan } from '../mapper/mdastToLexical';
 import { exportLexicalToMdastInEditorState, markCloseToken, markOpenToken, setAnnotateTarget, type ExportOptions } from '../mapper/lexicalToMdast';
 import { stringifyMarkdown } from '../../markdown/stringify';
+import { findEmbedReferences } from '../../markdown/parse';
+import { $isTransclusionNode } from './nodes/TransclusionNode';
 
 /** Depth-first, document-order walk collecting every `MarkNode` in the tree. */
 function collectMarkNodesInOrder(root: ElementNode): MarkNode[] {
@@ -485,7 +487,7 @@ export function placeMarksForAnchors(
     () => {
       $withPreservedSelection(() => {
         // Phase 1 — resolve against the pristine tree.
-        const resolved: { id: string; start: number; end: number }[] = [];
+        const resolved: ({ id: string } & PlacementTarget)[] = [];
         for (const entry of entries) {
           // Idempotent: an id that already has a live mark counts as placed and
           // is not resolved again.
@@ -506,7 +508,11 @@ export function placeMarksForAnchors(
             placedIds.add(placement.id);
             continue;
           }
-          if ($applyPlacement(placement.id, placement.start, placement.end)) {
+          const landed =
+            placement.kind === 'embed'
+              ? $applyEmbedPlacement(placement.id, placement.key)
+              : $applyPlacement(placement.id, placement.start, placement.end);
+          if (landed) {
             placedIds.add(placement.id);
           }
         }
@@ -533,13 +539,20 @@ function $resolveAnchorPlacement(
   offsetSpans: readonly OffsetSpan[],
   markdownText: string,
   anchor: Anchor,
-): { start: number; end: number } | null {
+): PlacementTarget | null {
   const located = locateInSpan(markdownText, anchor.targetText, {
     occurrenceIndex: anchor.occurrenceIndex,
     prefixContext: anchor.prefixContext,
     suffixContext: anchor.suffixContext,
   });
   if (!located) return null;
+
+  // #222: a target that is exactly one embed reference is an annotation on
+  // that embed, not on text. Handled before (and instead of) the text path,
+  // which only knows `TextNode`s.
+  const embedKey = $resolveEmbedPlacement(offsetSpans, markdownText, located);
+  if (embedKey === 'declined') return null;
+  if (embedKey) return { kind: 'embed', key: embedKey };
 
   const startPoint = pointAtMarkdownOffset(offsetSpans, located.start, 'start');
   const endPoint = pointAtMarkdownOffset(offsetSpans, located.end, 'end');
@@ -575,7 +588,91 @@ function $resolveAnchorPlacement(
   const start = $absoluteTextOffset(startPoint.key, startPoint.offset, 'text');
   const end = $absoluteTextOffset(endPoint.key, endPoint.offset, 'text');
   if (start === null || end === null || end < start) return null;
-  return { start, end };
+  return { kind: 'text', start, end };
+}
+
+/**
+ * Where a placement lands (#222): a run of text, as an absolute character
+ * range, or a single embed (`TransclusionNode`), by node key. Embed keys, like
+ * absolute text offsets, survive the text splits earlier placements in the
+ * same batch cause, so phase 1/phase 2 batching holds for both kinds.
+ */
+type PlacementTarget = { kind: 'text'; start: number; end: number } | { kind: 'embed'; key: string };
+
+/**
+ * Embed branch of {@link $resolveAnchorPlacement}. Returns the `TransclusionNode`
+ * key when `located` is exactly one block-transclusion reference, `null` when
+ * it is not an embed reference at all (the text path then proceeds as before),
+ * and `'declined'` when it is an embed reference that cannot be mapped safely.
+ *
+ * Matches by *ordinal*, not by offset. The mapper's embed span offsets are in
+ * the parser's normalised coordinates (wiki-link pipe escaping shifts them), so
+ * they cannot be compared with `located`, which is in raw-markdown
+ * coordinates. Instead the occurrence is the index of `located` among the
+ * document's embed references ({@link findEmbedReferences}), and the
+ * parse-time spans carry the same source-order ordinals. That is only sound
+ * when both sides counted the same embeds, so a count mismatch declines —
+ * "reject rather than mis-place".
+ */
+function $resolveEmbedPlacement(
+  offsetSpans: readonly OffsetSpan[],
+  markdownText: string,
+  located: AnchorRange,
+): string | 'declined' | null {
+  const refs = findEmbedReferences(markdownText);
+  const ordinal = refs.findIndex((ref) => ref.start === located.start && ref.end === located.end);
+  if (ordinal < 0) return null;
+
+  const embedSpans = offsetSpans.filter((span) => span.kind === 'embed');
+  if (embedSpans.length !== refs.length) return 'declined';
+  const span = embedSpans.find((candidate) => candidate.ordinal === ordinal);
+  if (!span) return 'declined';
+  // A dead key (stale table) or a node that is not an embed: decline, never throw.
+  if (!$isTransclusionNode($getNodeByKey(span.nodeKey))) return 'declined';
+  return span.nodeKey;
+}
+
+/**
+ * Phase 2 for an embed target: wrap the `TransclusionNode` in a `MarkNode` for
+ * `id`, or — when it is already the sole child of a mark (a second annotation
+ * on the same embed) — add `id` to that mark.
+ */
+function $applyEmbedPlacement(id: string, key: string): boolean {
+  const node = $getNodeByKey(key);
+  if (!$isTransclusionNode(node)) return false;
+  $wrapNodeInMark(node, id);
+  return liveMarkTexts(id).length > 0;
+}
+
+/** Wrap an inline decorator in a `MarkNode` for `id` (or share its sole-child mark). */
+function $wrapNodeInMark(node: LexicalNode, id: string): void {
+  const parent = node.getParent();
+  if ($isMarkNode(parent) && parent.getChildrenSize() === 1) {
+    parent.addID(id);
+    return;
+  }
+  const mark = $createMarkNode([id]);
+  node.insertBefore(mark);
+  mark.append(node);
+}
+
+/**
+ * Wrap the embed `nodeKey` in a `MarkNode` keyed by `id` — capture without a
+ * text selection (#222). Fire-and-forget like {@link wrapNativeRangeInMark}:
+ * the anchor is read back later from the live mark via {@link readAnchorFields}.
+ * Returns false (and changes nothing) when the key is not a `TransclusionNode`.
+ */
+export function wrapNodeInMark(editor: LexicalEditor, nodeKey: string, id: string): boolean {
+  const isEmbed = editor.getEditorState().read(() => $isTransclusionNode($getNodeByKey(nodeKey)));
+  if (!isEmbed) return false;
+  editor.update(
+    () => {
+      const node = $getNodeByKey(nodeKey);
+      if ($isTransclusionNode(node)) $wrapNodeInMark(node, id);
+    },
+    { discrete: true },
+  );
+  return true;
 }
 
 /**
@@ -642,6 +739,9 @@ function pointAtMarkdownOffset(
   offset: number,
   direction: 'start' | 'end',
 ): { key: string; offset: number; span: OffsetSpan } | null {
+  // Embed spans (#222) are matched by ordinal in `$resolveEmbedPlacement`; they
+  // have no text to point into, so the text lookup never sees them.
+  spans = spans.filter((span) => span.kind !== 'embed');
   for (const span of spans) {
     if (offset >= span.start && offset < span.end) {
       return { key: span.nodeKey, offset: offset - span.start, span };

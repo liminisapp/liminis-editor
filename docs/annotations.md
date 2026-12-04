@@ -53,12 +53,15 @@ behind a `React.lazy()` boundary, so it is not in the chunk your app downloads.
 | `retainMarkOnCreate` | `boolean` | Whether the transient capture mark stays after an anchor is captured. A composer that highlights the passage wants `true`; a kind that captures and dismisses wants `false`. |
 
 **Context-menu kinds on a block transclusion.** A kind with `surface: 'contextMenu'`
-is offered on text selections only. On a block transclusion (`![[file#^id]]`)
-the editor offers just the literal `correction` kind, and only as the legacy
-correction panel — it does not dispatch the annotation command, and no annotation
-is created. Annotations anchored on an embed node are not supported, because
-load-time placement only maps to text nodes (ADR-219). Host actions for
-transclusions use `transclusionContextMenuItems` instead (`docs/editor-api.md`).
+is offered on text selections and, since #222, on every block transclusion
+(`![[file#^id]]`) in every state — resolved, unresolved, circular and
+depth-exceeded. Choosing one creates an annotation on the **embed in the host
+document** (see [Embed annotations](#embed-annotations)); the current text
+selection, if any, is ignored. The one exception is the literal `correction`
+kind, which keeps opening only the legacy correction panel: on resolved
+transclusions only, with no annotation dispatched and no marker (ADR-077,
+ADR-219). Host actions for transclusions use `transclusionContextMenuItems`
+instead (`docs/editor-api.md`).
 
 `AnnotationKindConfigs` is `Record<string, AnnotationKindConfig>`. Kind names are
 plain strings — the package has no closed set and gives no kind special status.
@@ -97,6 +100,56 @@ An anchor stores the quoted text plus `CONTEXT_WINDOW_CHARS` (40) of surrounding
 context on each side, along with structural context and the document version it
 was captured against. `ANCHOR_SCHEMA` and `ANCHOR_RESOLUTION_SCHEMA` are zod
 schemas for persisting them.
+
+### Embed annotations
+
+An annotation can target a block transclusion (`![[file#^id]]`) instead of a run
+of text (ADR-222). The anchor is the ordinary `Anchor` shape, anchored on the
+embed's reference in the **host** document, never on text inside the source
+document:
+
+- `targetText` is the exact raw reference, including any `|alias`
+  (for example `![[notes#^abc]]`);
+- `prefixContext`, `suffixContext` and `blockType` are captured as for text
+  (`blockType` is the enclosing block, e.g. `paragraph` or `tableCell`);
+- `occurrenceIndex` counts earlier occurrences of the same string, so the second
+  of two identical references is distinguishable from the first.
+
+There is no extra field and `ANCHOR_SCHEMA` is unchanged. An embed annotation is
+one whose `targetText` is exactly one embed reference. Hosts that do not care see
+an ordinary anchor over a markdown string, and `resolveAnchors` works on it
+unmodified. One caveat: `resolveAnchors` is fuzzy, so a reference whose block id
+changes slightly can `re-attach` to a *different* embed with a similar id. The
+editor's own placement is exact-string and never guesses.
+
+**Creating one.** The built-in context menu does it. A host that dispatches
+`OPEN_ANNOTATION_COMPOSER_COMMAND` itself passes the embed's Lexical key
+(`TransclusionTarget.nodeKey`) as the optional `nodeKey`:
+
+```ts
+editor.dispatchCommand(OPEN_ANNOTATION_COMPOSER_COMMAND, { kind: 'comment', nodeKey })
+```
+
+With a `nodeKey` the command ignores the text selection entirely. `{ kind }` alone
+behaves exactly as before. The `onCreateAnnotation` event is the same shape, with
+`rect` taken from the embed.
+
+**Marker.** The embed is wrapped in a live mark, drawn as an outline around the
+whole embed (solid for `highlight`, dashed for `squiggle`) so it reads in every
+state. `activeAnnotationId` outlines it more strongly and `scrollToAnnotation`
+scrolls it into view, as for text. Clicking a link or the `↗` badge inside the
+embed keeps its own behaviour and does not activate the annotation. Several
+annotations may share one embed.
+
+**After an edit.** The annotation stays on the embed when text is inserted before
+it or the embed is moved. Deleting the embed leaves the annotation without a live
+mark, as for deleted text. Cutting and pasting an annotated embed drops the marker
+until the next load.
+
+**Limits.** Placement declines (no marker, never a wrong one) if the document's
+embed references and the parsed embeds disagree in number. `correction` is not
+available on unresolved, circular or depth-exceeded embeds (it needs the block's
+text). Annotating text *inside* the transcluded block is not supported.
 
 ### Resolution
 

@@ -8,9 +8,13 @@
  * It also opens on a block transclusion (`![[file#^id]]`, #219): the rendered
  * block is a decorator, so no Lexical text selection ever covers it. There the
  * target is the embed node itself, and the menu offers "Chat about this…" and
- * `correction` (resolved only) plus host-registered `transclusionContextMenuItems`.
- * Annotation kinds other than `correction` are not offered on a transclusion
- * (ADR-219).
+ * `correction` (resolved only), every other configured `contextMenu` kind in
+ * every state (resolved, unresolved, circular, depth-exceeded) and the
+ * host-registered `transclusionContextMenuItems`. Choosing a kind dispatches the
+ * create command with the embed's `nodeKey`, so the annotation anchors on the
+ * embed in the host document and never on a stale text selection (#222, which
+ * lifted the ADR-219 restriction). `correction` keeps opening only the legacy
+ * panel.
  *
  * Follows the TableActionsPlugin pattern for attaching to the editor root element,
  * and the DiagramContextMenu pattern for the overlay menu UI.
@@ -211,10 +215,14 @@ export function SelectionContextMenuPlugin({
   }, []);
 
   useEffect(() => {
-    /** Built-in entries on a transclusion: Chat and `correction`, resolved only. */
+    /**
+     * Built-in entries on a transclusion: Chat and `correction` (resolved only),
+     * and every other annotation kind in any state (#222).
+     */
     const hasBuiltIns = (target: TransclusionTarget): boolean => {
       const { onSelectionContextMenu: chat, annotationAffordances: affordances } = latest.current;
       const hasText = !!target.resolvedText?.trim();
+      if (affordances.some((a) => a.kind !== 'correction')) return true;
       return hasText && (!!chat || affordances.some((a) => a.kind === 'correction'));
     };
 
@@ -292,8 +300,10 @@ export function SelectionContextMenuPlugin({
   // (annotations-disabled) import graph. The listener lives in the lazily
   // loaded surface, and is simply absent when annotations are off.
   const dispatchCreateAnnotation = useCallback(
-    (kind: string) => {
-      editor.dispatchCommand(OPEN_ANNOTATION_COMPOSER_COMMAND, { kind });
+    (kind: string, nodeKey?: string) => {
+      // With a `nodeKey` the command targets that node (a transclusion, #222)
+      // and ignores the text selection; without one it reads the selection.
+      editor.dispatchCommand(OPEN_ANNOTATION_COMPOSER_COMMAND, nodeKey === undefined ? { kind } : { kind, nodeKey });
     },
     [editor]
   );
@@ -356,15 +366,26 @@ export function SelectionContextMenuPlugin({
       [
         // Nothing to pass without resolved text (FR-009).
         ...(resolvedText ? chat(resolvedText) : []),
-        // `correction` opens the legacy panel only. It deliberately does not
-        // dispatch the annotation command: there is no text selection to
-        // capture here, and `AnnotationPlugin` would pick up a stale one
-        // elsewhere in the document (ADR-219).
+        // `correction` opens the legacy panel only (resolved state only, since
+        // it needs the block's text). It deliberately does not dispatch the
+        // annotation command: ADR-077 gives it no durable anchor and no marker,
+        // and a host kind literally named `correction` would otherwise fire
+        // both the generic flow and this panel from one click (ADR-219, #222).
         ...correction.map(({ kind, label }) => ({
           key: kind,
           label,
           onSelect: () => useCorrectionStore.getState().open({ x, y }, resolvedText),
         })),
+        // Every other kind, in every state: the anchor is the embed reference in
+        // the host document, which exists whether or not the source resolved.
+        // Dispatched with the embed's key so no text selection is consulted.
+        ...annotationAffordances
+          .filter((a) => a.kind !== 'correction')
+          .map(({ kind, label }) => ({
+            key: kind,
+            label,
+            onSelect: () => dispatchCreateAnnotation(kind, target.nodeKey),
+          })),
       ],
       selectTransclusionItems(transclusionContextMenuItems ?? [], target).map((item) => ({
         key: `host:${item.id}`,

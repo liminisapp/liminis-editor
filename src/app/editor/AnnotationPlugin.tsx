@@ -9,6 +9,7 @@ import {
   removeMarksForAnnotation,
   removeMarksForAnnotations,
   wrapNativeRangeInMark,
+  wrapNodeInMark,
 } from './annotation-marks';
 import { OPEN_ANNOTATION_COMPOSER_COMMAND } from './annotationCommands';
 
@@ -120,7 +121,7 @@ export function AnnotationPlugin({ kinds, onCreateAnnotation, logger, wikiLinkPr
 
     const unregister = editor.registerCommand(
       OPEN_ANNOTATION_COMPOSER_COMMAND,
-      ({ kind }) => {
+      ({ kind, nodeKey }) => {
         const config = kinds[kind];
         if (!config) {
           // An unconfigured kind is a host wiring mistake, not a crash (edge
@@ -133,12 +134,28 @@ export function AnnotationPlugin({ kinds, onCreateAnnotation, logger, wikiLinkPr
           return false;
         }
 
-        // Read the on-screen rect while the selection is still live and before
-        // wrapping mutates the DOM around it.
-        const nativeSelection = window.getSelection();
-        if (!nativeSelection || nativeSelection.rangeCount === 0 || nativeSelection.isCollapsed) return false;
-        const nativeRange = nativeSelection.getRangeAt(0);
-        const rect = nativeRange.getBoundingClientRect();
+        // Two capture modes share everything after the wrap. With a `nodeKey`
+        // (#222) the target is a block transclusion: no native selection is
+        // read — it could belong to text elsewhere in the document — and the
+        // rect is the embed's own. Without one, the text path below is
+        // unchanged.
+        let nativeRange: Range | null = null;
+        let rect: DOMRect;
+        if (nodeKey !== undefined) {
+          const element = editor.getElementByKey(nodeKey);
+          if (!element) {
+            logger?.warn(`[annotations] no rendered node for key "${nodeKey}"; ignoring create for kind "${kind}"`);
+            return false;
+          }
+          rect = element.getBoundingClientRect();
+        } else {
+          // Read the on-screen rect while the selection is still live and before
+          // wrapping mutates the DOM around it.
+          const nativeSelection = window.getSelection();
+          if (!nativeSelection || nativeSelection.rangeCount === 0 || nativeSelection.isCollapsed) return false;
+          nativeRange = nativeSelection.getRangeAt(0);
+          rect = nativeRange.getBoundingClientRect();
+        }
 
         const id = mintId();
         const retainMark = config.retainMarkOnCreate ?? false;
@@ -153,7 +170,14 @@ export function AnnotationPlugin({ kinds, onCreateAnnotation, logger, wikiLinkPr
         // inline would read the pre-mark state and always come back null. The
         // microtask runs after the outer update has flushed, so the mark is
         // really in the tree by then.
-        wrapNativeRangeInMark(editor, nativeRange, id);
+        if (nodeKey !== undefined) {
+          if (!wrapNodeInMark(editor, nodeKey, id)) {
+            logger?.warn(`[annotations] node "${nodeKey}" is not a block transclusion; ignoring create for kind "${kind}"`);
+            return false;
+          }
+        } else if (nativeRange) {
+          wrapNativeRangeInMark(editor, nativeRange, id);
+        }
         // The mark is now in the tree but its id has not been reported to the
         // host yet, so nothing outside this plugin can clean it up. Tracked
         // until the microtask hands it over (or the cleanup retracts it).
