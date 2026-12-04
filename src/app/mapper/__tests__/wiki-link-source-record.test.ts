@@ -213,6 +213,14 @@ describe('modes and edge cases', () => {
     expect(output).toBe(md);
   });
 
+  it('keeps an explicitly escaped \\![[file]] as text plus a link, distinct from the embed marker', async () => {
+    // Not in the fixture corpus: annotate mode inserts sentinel tokens between
+    // the text `!` and the link, which defeats the stringifier's `\\!` escape.
+    // That is independent of this change and applies to any `\\![[x]]`.
+    const { output } = await roundTrip('Text \\![[image.png]] end.\n');
+    expect(output).toBe('Text \\![[image.png]] end.\n');
+  });
+
   it('keeps an annotate-mode alias token path working for a recorded alias', async () => {
     // Existing alias-sentinel behaviour is covered in mark-transparency.test.ts;
     // here we only check the plain export of the same shape is unchanged.

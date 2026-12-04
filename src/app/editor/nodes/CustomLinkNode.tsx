@@ -1,5 +1,5 @@
 import { LinkNode, SerializedLinkNode } from '@lexical/link';
-import { $isTextNode, DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
+import { $isElementNode, $isTextNode, DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
 
 /**
  * What the author actually wrote inside `[[…]]`, plus a snapshot of the
@@ -342,15 +342,29 @@ export function $isCustomLinkNode(node: LexicalNode | null | undefined): node is
 }
 
 /**
- * Signature of every child's text format, e.g. `0,1` for a plain run followed
- * by a bold one. A non-text child contributes `x`. Part of the edit-detection
+ * Signature of the link's text formatting, e.g. `0,1` for a plain run followed
+ * by a bold one. A non-text leaf contributes `x`. Part of the edit-detection
  * snapshot: toggling bold on the link text changes it (#227).
+ *
+ * Deliberately blind to *how* the runs are split: element wrappers (a live
+ * annotation `MarkNode`) are descended into and consecutive runs with the same
+ * format are merged. Wrapping part of the link text in a mark splits one
+ * `TextNode` into several same-format siblings, and a mark must never change
+ * what is serialized — `mark-transparency-corpus.test.ts`.
  */
 function linkFormatSignature(link: CustomLinkNode): string {
-  return link
-    .getChildren()
-    .map((child) => ($isTextNode(child) ? String(child.getFormat()) : 'x'))
-    .join(',');
+  const runs: string[] = [];
+  const visit = (node: LexicalNode): void => {
+    if ($isTextNode(node)) {
+      runs.push(String(node.getFormat()));
+    } else if ($isElementNode(node)) {
+      node.getChildren().forEach(visit);
+    } else {
+      runs.push('x');
+    }
+  };
+  link.getChildren().forEach(visit);
+  return runs.filter((run, i) => i === 0 || run !== runs[i - 1] || run === 'x').join(',');
 }
 
 /**
