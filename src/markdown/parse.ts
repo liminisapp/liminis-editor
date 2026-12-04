@@ -244,6 +244,35 @@ function findProtectedRanges(text: string): TextRange[] {
 }
 
 /**
+ * Every block-transclusion reference (`![[file#^id]]`, optionally `|alias`) in
+ * raw markdown, in source order, as `[start, end)` offsets into `text` that
+ * INCLUDE the leading `!` (#222).
+ *
+ * Applies the same recognition rules `substituteEmbedMarker` does — the `!`
+ * must not be backslash-escaped, the match must sit outside fenced code and
+ * inline code spans, and the link must carry a non-empty `#^blockId` (without
+ * one it degrades to an ordinary wiki-link, FR-013) — so the count agrees with
+ * the number of `wikiEmbed` nodes the parse produces. Embed annotation
+ * placement relies on that agreement and declines when it does not hold.
+ */
+export function findEmbedReferences(text: string): { start: number; end: number }[] {
+  const protectedRanges = findProtectedRanges(text);
+  const refs: { start: number; end: number }[] = [];
+  const re = /(\\*)!(\[\[([^\]\n]*)\]\])/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const start = m.index + m[1].length;
+    if (m[1].length % 2 === 1) continue;
+    if (protectedRanges.some((r) => m!.index >= r.start && m!.index < r.end)) continue;
+    const target = m[3].split('|')[0];
+    const hash = target.indexOf('#^');
+    if (hash < 0 || hash + 2 >= target.length) continue;
+    refs.push({ start, end: m.index + m[0].length });
+  }
+  return refs;
+}
+
+/**
  * Retype a `wikiLink` node to `wikiEmbed` when it was immediately preceded by
  * an {@link EMBED_MARKER_SENTINEL} *and* carries a `data.blockId` (#119).
  *
