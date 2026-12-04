@@ -1,5 +1,5 @@
 import { LinkNode, SerializedLinkNode } from '@lexical/link';
-import { DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
+import { $isTextNode, DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
 
 /**
  * What the author actually wrote inside `[[…]]`, plus a snapshot of the
@@ -339,4 +339,46 @@ export function $createCustomLinkNode(
 
 export function $isCustomLinkNode(node: LexicalNode | null | undefined): node is CustomLinkNode {
   return node instanceof CustomLinkNode;
+}
+
+/**
+ * Signature of every child's text format, e.g. `0,1` for a plain run followed
+ * by a bold one. A non-text child contributes `x`. Part of the edit-detection
+ * snapshot: toggling bold on the link text changes it (#227).
+ */
+function linkFormatSignature(link: CustomLinkNode): string {
+  return link
+    .getChildren()
+    .map((child) => ($isTextNode(child) ? String(child.getFormat()) : 'x'))
+    .join(',');
+}
+
+/**
+ * The derived state a {@link WikiLinkSource} is recorded alongside. Call after
+ * the link's children have been appended.
+ */
+export function $wikiLinkSnapshot(link: CustomLinkNode): Pick<WikiLinkSource, 'url' | 'text' | 'formats'> {
+  return {
+    url: link.getURL(),
+    text: link.getTextContent(),
+    formats: linkFormatSignature(link),
+  };
+}
+
+/**
+ * The link's original wikilink text record, or `null` when there is none or it
+ * is stale. Stale means the user changed the link since it was recorded — its
+ * URL, visible text, text formatting or block id no longer match the snapshot
+ * — in which case the record must not be reused and export re-derives the
+ * link from its current state (ADR-227, FR-006).
+ */
+export function $getCurrentWikiSource(link: CustomLinkNode): WikiLinkSource | null {
+  const source = link.getWikiSource();
+  if (!source) return null;
+  const now = $wikiLinkSnapshot(link);
+  if (now.url !== source.url || now.text !== source.text || now.formats !== source.formats) {
+    return null;
+  }
+  if ((link.getBlockId() ?? null) !== (source.blockId ?? null)) return null;
+  return source;
 }
