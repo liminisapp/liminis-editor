@@ -1,7 +1,39 @@
 import { LinkNode, SerializedLinkNode } from '@lexical/link';
 import { DOMConversionMap, DOMConversionOutput, EditorConfig, LexicalNode } from 'lexical';
 
+/**
+ * What the author actually wrote inside `[[…]]`, plus a snapshot of the
+ * derived link state it was recorded alongside (#227).
+ *
+ * The first group is the *original wikilink text*: an unedited genuine
+ * wikilink is re-emitted from it byte-for-byte, independent of the shape of
+ * the derived `url`. The second group is the *snapshot* used to decide, at
+ * export, whether the user has since edited the link (any difference means the
+ * record is stale and is ignored — "an edited link is re-derived", ADR-227).
+ *
+ * Absent (`null`) on a link that was not imported from `[[…]]` syntax, and on
+ * state saved before this field existed — both take the derivation path.
+ */
+export interface WikiLinkSource {
+  /** Raw target as written, including any `.md` suffix, excluding `#^blockId` and alias. */
+  target: string;
+  /** `#^blockId` fragment, if written. */
+  blockId?: string;
+  /** Alias as written; present means an alias token was written (`''` = empty alias `[[t|]]`). */
+  alias?: string;
+  /** The link was written as `![[…]]` (embed marker without a block id). */
+  embed?: true;
+  /** Snapshot: `getURL()` when recorded. */
+  url: string;
+  /** Snapshot: `getTextContent()` when recorded. */
+  text: string;
+  /** Snapshot: signature of every child's text format when recorded (see `linkFormatSignature`). */
+  formats: string;
+}
+
 export type SerializedCustomLinkNode = SerializedLinkNode & {
+  /** Original wikilink text record (#227). Omitted when absent. */
+  wikiSource?: WikiLinkSource;
   wikiAliasState?: 'empty';
   wikiLinkOrigin?: true;
   /** Obsidian-style `#^blockId` fragment (#119), carried as a field separate
@@ -38,6 +70,12 @@ export class CustomLinkNode extends LinkNode {
    * @internal
    */
   __blockId: string | null;
+  /**
+   * Original wikilink text and the derived state it was recorded alongside
+   * (#227). `null` when the link was not imported from `[[…]]` syntax.
+   * @internal
+   */
+  __wikiSource: WikiLinkSource | null;
 
   constructor(
     url: string,
@@ -48,6 +86,7 @@ export class CustomLinkNode extends LinkNode {
     this.__wikiAliasState = null;
     this.__wikiLinkOrigin = false;
     this.__blockId = null;
+    this.__wikiSource = null;
   }
 
   static getType(): string {
@@ -63,6 +102,7 @@ export class CustomLinkNode extends LinkNode {
     cloned.__wikiAliasState = node.__wikiAliasState;
     cloned.__wikiLinkOrigin = node.__wikiLinkOrigin;
     cloned.__blockId = node.__blockId;
+    cloned.__wikiSource = node.__wikiSource;
     return cloned;
   }
 
@@ -206,6 +246,9 @@ export class CustomLinkNode extends LinkNode {
     if (serializedNode.blockId) {
       node.__blockId = serializedNode.blockId;
     }
+    if (serializedNode.wikiSource) {
+      node.__wikiSource = { ...serializedNode.wikiSource };
+    }
     node.setFormat(serializedNode.format);
     node.setIndent(serializedNode.indent);
     node.setDirection(serializedNode.direction);
@@ -220,6 +263,7 @@ export class CustomLinkNode extends LinkNode {
       wikiAliasState: this.__wikiAliasState ?? undefined,
       wikiLinkOrigin: this.__wikiLinkOrigin ? true : undefined,
       blockId: this.__blockId ?? undefined,
+      wikiSource: this.__wikiSource ? { ...this.__wikiSource } : undefined,
     };
   }
 
@@ -248,6 +292,15 @@ export class CustomLinkNode extends LinkNode {
 
   getBlockId(): string | null {
     return this.__blockId;
+  }
+
+  setWikiSource(source: WikiLinkSource | null): void {
+    const writable = this.getWritable();
+    writable.__wikiSource = source;
+  }
+
+  getWikiSource(): WikiLinkSource | null {
+    return this.getLatest().__wikiSource ?? null;
   }
 }
 
