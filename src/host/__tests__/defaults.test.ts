@@ -21,6 +21,12 @@ describe('host service defaults', () => {
     expect(resolved.onScrollToAnchor).toBeUndefined()
     expect(resolved.corrections).toBeUndefined()
     expect(resolved.resolveTransclusion).toBeUndefined()
+    expect(resolved.inlineReferences).toBeUndefined()
+  })
+
+  it('passes the inline reference registry through by identity', () => {
+    const inlineReferences = [{ prefix: 'ref', resolve: () => ({ state: 'unresolved' as const }), onClick: () => {} }]
+    expect(resolveHostServices({ inlineReferences }).inlineReferences).toBe(inlineReferences)
   })
 
   it('never throws when the default bridge is exercised', () => {

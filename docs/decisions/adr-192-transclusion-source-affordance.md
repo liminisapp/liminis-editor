@@ -101,3 +101,12 @@ whatever existing links support (nothing new).
 - ADR-119 — transclusion node and renderer (§8 amended, §9 reused)
 - ADR-122 — block-anchor badge (visual vocabulary)
 - Issue #192 (this ADR), #119 (transclusion), #181 (one logical item)
+
+> **Amended 2026-12-04 (#223) — this clause no longer holds for registered
+> prefixes.** A wikilink inside transcluded content was always rendered as a
+> live `<a class="editor-link" data-href>`. When the host has registered an
+> inline reference prefix (ADR-223) and the link's target is
+> `<registered-prefix>:<id>`, it now renders as a chip — a `span`, not an
+> anchor — whose click calls the host's handler instead of `openLink`. The
+> click plugin's `closest('a')` therefore does not find it. Every other
+> transcluded wikilink renders exactly as described above.

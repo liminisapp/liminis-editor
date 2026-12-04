@@ -47,6 +47,7 @@ import { OrderedTaskListPlugin } from './OrderedTaskListPlugin';
 import { SearchPlugin } from './SearchPlugin';
 import { FrontmatterPlugin } from './FrontmatterPlugin';
 import { WikiLinkExistencePlugin } from './WikiLinkExistencePlugin';
+import { InlineReferencePlugin } from './InlineReferencePlugin';
 import { WikiLinkFormatPlugin } from './WikiLinkFormatPlugin';
 import { AnchorScrollPlugin } from './AnchorScrollPlugin';
 import { OutlinePlugin } from './OutlinePlugin';
@@ -891,6 +892,7 @@ export function Editor({
             <TogglePlugin />
             <ImagePlugin />
             <BlockClickPlugin />
+            <InlineReferencePlugin />
             <LinkClickPlugin editable={editable} />
             <Toolbar annotationAffordances={toolbarAnnotationAffordances} />
             <SearchPlugin />

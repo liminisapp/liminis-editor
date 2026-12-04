@@ -669,6 +669,114 @@ body {
   opacity: 0.8;
 }
 
+/* Inline reference chips (ADR-223): a wikilink whose prefix the host registered.
+   In the main editor the chip is the existing <a> with attributes written by
+   InlineReferencePlugin; its text child (the saved alias/target) is hidden with
+   font-size:0 and the chip text is drawn from data attributes, so the Lexical
+   text — and therefore the saved markdown — is never touched. Inside a
+   transclusion the chip is a real <span> with text children. Existing tokens
+   only: no new theming surface. */
+.editor-link.editor-inline-ref {
+  font-size: 0;
+  cursor: pointer;
+  text-decoration: none;
+  user-select: none;
+}
+
+.editor-link.editor-inline-ref::before,
+.editor-link.editor-inline-ref::after,
+.editor-inline-ref-chip {
+  font-size: calc(var(--liminis-editor-font-size) * 0.9);
+}
+
+.editor-link.editor-inline-ref::before {
+  content: attr(data-ref-label);
+  display: inline-block;
+  padding: 0 0.4em;
+  border: 1px solid var(--liminis-editor-border);
+  border-radius: 999px;
+  background: var(--liminis-editor-code-bg);
+  color: var(--liminis-editor-link);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.editor-link.editor-inline-ref[data-ref-status]::before {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right-width: 0;
+}
+
+.editor-link.editor-inline-ref[data-ref-status]::after {
+  content: attr(data-ref-status);
+  display: inline-block;
+  padding: 0 0.4em;
+  border: 1px solid var(--liminis-editor-border);
+  border-radius: 0 999px 999px 0;
+  background: var(--liminis-editor-border);
+  color: var(--liminis-editor-foreground);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.editor-link.editor-inline-ref:hover::before {
+  text-decoration: underline;
+}
+
+.editor-link.editor-inline-ref[data-ref-state='loading']::before {
+  color: var(--liminis-editor-foreground-muted);
+  font-style: italic;
+}
+
+.editor-link.editor-inline-ref[data-ref-state='unresolved']::before {
+  color: var(--liminis-editor-errorForeground);
+  border-style: dashed;
+  border-color: var(--liminis-editor-errorForeground);
+}
+
+.editor-inline-ref-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.editor-inline-ref-chip > .editor-inline-ref-label,
+.editor-inline-ref-chip > .editor-inline-ref-status {
+  padding: 0 0.4em;
+  border: 1px solid var(--liminis-editor-border);
+  line-height: 1.4;
+}
+
+.editor-inline-ref-chip > .editor-inline-ref-label {
+  border-radius: 999px;
+  background: var(--liminis-editor-code-bg);
+  color: var(--liminis-editor-link);
+}
+
+.editor-inline-ref-chip > .editor-inline-ref-status {
+  margin-left: -1px;
+  border-radius: 0 999px 999px 0;
+  background: var(--liminis-editor-border);
+  color: var(--liminis-editor-foreground);
+}
+
+.editor-inline-ref-chip > .editor-inline-ref-label:not(:last-child) {
+  border-radius: 999px 0 0 999px;
+}
+
+.editor-inline-ref-chip[data-ref-state='loading'] > .editor-inline-ref-label {
+  color: var(--liminis-editor-foreground-muted);
+  font-style: italic;
+}
+
+.editor-inline-ref-chip[data-ref-state='unresolved'] > .editor-inline-ref-label {
+  color: var(--liminis-editor-errorForeground);
+  border-style: dashed;
+  border-color: var(--liminis-editor-errorForeground);
+}
+
 /* Block transclusion (#119): live-rendered content from `![[file#^id]]`. Five
    states — do not collapse "unresolved"/"circular"/"depth-exceeded" into one
    style; each needs to read as a distinct failure mode at a glance. */

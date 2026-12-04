@@ -292,12 +292,91 @@ import { EditorHostProvider, Editor } from '@liminis/editor'
 | `logger` | `(namespace: string) => EditorLogger` | Namespaced logger factory. `EditorLogger` is `{ debug, info, warn, error }`, structurally compatible with most app loggers. |
 | `resolveWikiLinks` | `(targets: string[]) => Promise<Record<string, string \| null>>` | Map wiki-link targets to existing paths; `null` for unresolved. Drives the "this page does not exist yet" styling. |
 | `resolveTransclusion` | `(file: string, blockId: string) => Promise<string \| null>` | Resolve a workspace-global block reference (`file#^blockId`, #119) to that block's current markdown content. Backs both live transclusion (`![[file#^id]]`) and existence styling for block-scoped links (`[[file#^id]]`). `null` for unresolved (unknown file or unknown block id — the parser does not distinguish the two; a resolver that cares to can). Absent, a transclusion renders a clearly marked "unresolved" placeholder rather than throwing. The editor derives a block type and plain text from the returned markdown for the transclusion context menu; the resolver contract is unchanged. |
+| `inlineReferences` | `readonly InlineReferenceRegistration[]` | Register inline reference types: a wikilink `[[prefix:id]]` whose prefix you registered renders as a live chip instead of a link to a note, and clicking it calls you. Absent (the default), every wikilink is an ordinary note link. See [Inline reference chips](#inline-reference-chips). |
 | `onScrollToAnchor` | `(cb: (anchor: string) => void) => () => void` | Subscribe to host-driven scroll requests. Returns an unsubscribe. |
 | `notifyError` | `(message: string, description?: string) => void` | Surface a user-visible error. Defaults to a console warning. |
 | `corrections` | `CorrectionHostServices` | Persistence and knowledge-graph services backing the correction feature: `readCorrections`, `writeCorrections`, `suggestEntities`, `suggestPassages`, `applyCorrections`. The in-editor correction UI is package-side; the file and the graph are yours. |
 
 Read the resolved set inside your own components with `useEditorHost()`.
 `resolveHostServices()` applies the defaults if you need them directly.
+
+### Inline reference chips
+
+Your notes can refer to entities that live in your application rather than in
+the workspace. Written as an ordinary wikilink, `[[item:42]]`, the editor would
+treat it as a link to a note named `item:42`, flag it as broken, and try to open
+a file when it is clicked. Register the prefix and it becomes a live chip
+instead. The document is not changed: the stored form stays `[[item:42]]`, so
+it round-trips byte for byte and still reads sensibly in any tool that does not
+know your prefix. The package attaches no meaning to the prefix, the id, the
+label or the status.
+
+```tsx
+import type { EditorHostServices } from '@liminis/editor'
+
+const services: EditorHostServices = {
+  inlineReferences: [
+    {
+      prefix: 'item',
+      resolve: async (id) => {
+        const item = await lookup(id)
+        return item
+          ? { state: 'resolved', label: item.title, status: item.state }
+          : { state: 'unresolved' }
+      },
+      // Optional: push updates for one id. Return an unsubscribe function.
+      subscribe: (id, onChange) => store.watch(id, (item) => onChange(toResolution(item))),
+      onClick: (id) => openItem(id),
+    },
+  ],
+}
+```
+
+`InlineReferenceRegistration` and `InlineReferenceResolution` are exported from
+the package root.
+
+| Member | Notes |
+|---|---|
+| `prefix` | The text before the first `:` of the wikilink target. Exact and case-sensitive. Must be non-empty and contain no `:` or whitespace; an invalid prefix is ignored with a warning. If two registrations share a prefix, the first wins (with a warning). |
+| `resolve(id)` | Returns `{ state, label?, status? }`, synchronously or as a promise. `label` is ignored when `state` is `'unresolved'`. |
+| `subscribe(id, onChange)` | Optional. Called once per chip; each call to `onChange` updates that chip. Return an unsubscribe function: it is called when the chip is removed from the document, when the editor unmounts, and when you replace the registry. |
+| `onClick(id)` | Called on a plain click, in editable and read-only mode alike, and also when a keyboard user focuses the chip (it is a tab stop) and presses Enter or Space, so it can fire without a mouse event. |
+
+**States.** A chip is *loading* until `resolve` settles (the id is shown, muted),
+*resolved* (the label, plus the status as a pill when given), or *unresolved*
+(a dashed, error-styled chip that still shows the id). A resolver that throws or
+rejects is treated as unresolved and logs a warning; one that never settles
+leaves the chip loading. None of these ever change the document. A value pushed
+through `subscribe` wins over a slower initial `resolve`.
+
+**Clicking.** A click calls `onClick(id)` and nothing else — no file
+navigation, no open-link message, no file creation. The chip is an atomic
+token: Backspace or Delete next to it removes the whole link.
+
+**What is and is not a reference.** `[[prefix:id]]` is a reference only when the
+id is non-empty, contains no whitespace (`[[prefix: id]]` stays an ordinary
+wikilink), contains no `#`, does not end in `/`, and the link is not a
+block-scoped link (`#^`). An alias, `[[prefix:id|Alias]]`, is preserved on save
+and ignored for display: the chip shows your label. A trailing block id after
+the link, `[[prefix:id]] ^01M00VDX…`, round-trips unchanged. Avoid ids that end in
+a recognised file extension (`.json`, `.png`, …): the existing serializer
+writes such links back as autolinks.
+
+**Changing the registry at runtime.** The registry is read by identity: pass a
+new `services` object to change it, and memoize that object so it keeps the same
+identity between renders — one built inline on every render re-resolves and
+re-subscribes every chip every render. Adding a prefix turns existing matching
+wikilinks into chips; removing one turns them back into ordinary wikilinks (and
+the broken-link check applies to them again); replacing a registration
+re-resolves and re-subscribes. Subscriptions for the old registry are released.
+The document is never modified by any of this.
+
+**Registered prefixes shadow notes.** While `item` is registered, a note
+literally named `item:something` cannot be reached by `[[item:something]]`.
+
+**Transclusions.** A block transclusion (`![[file#^id]]`) whose content contains
+a registered reference shows the same chip, with the same live updates and click
+behaviour.
 
 ### The message contract
 

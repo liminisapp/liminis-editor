@@ -135,6 +135,16 @@ describe('./nodes subpath import graph', () => {
     expect(lazyTargets.sort()).toEqual(['C4Component', 'EquationComponent', 'MermaidComponent'].map((n) => `./${n}`));
   });
 
+  it('keeps the transclusion chip and markdown pipeline behind the lazy boundary (ADR-223)', () => {
+    // The transclusion renderer (and the chip component only it imports) parses
+    // markdown. TransclusionNode must reach neither statically, so a document
+    // without transclusions never loads them.
+    const rel = graph.files.map((f) => f.slice(SRC.length + 1));
+    expect(rel.filter((f) => /InlineReferenceChip|transclusion-render|TransclusionComponent/.test(f))).toEqual([]);
+    expect(rel.filter((f) => /^markdown\/parse\.ts$/.test(f))).toEqual([]);
+    expect(graph.dynamicTargets.some((t) => t.endsWith('TransclusionComponent'))).toBe(true);
+  });
+
   it('permits @mathjax/src as a known, documented exception (carried over from ./headless)', () => {
     const mathjax = [...graph.packages].filter((p) => p.startsWith('@mathjax/'));
     expect(mathjax.length).toBeGreaterThan(0);

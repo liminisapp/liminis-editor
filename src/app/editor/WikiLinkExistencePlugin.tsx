@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useEditorHost } from '../../host/context';
+import { matchInlineReference, useInlineReferenceIndex } from './inline-reference';
 
 /**
  * WikiLinkExistencePlugin - Checks wiki-links and marks broken ones
@@ -31,6 +32,7 @@ import { useEditorHost } from '../../host/context';
 export function WikiLinkExistencePlugin() {
   const [editor] = useLexicalComposerContext();
   const { resolveWikiLinks, resolveTransclusion } = useEditorHost();
+  const inlineReferences = useInlineReferenceIndex();
   const checkTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastCheckedRef = useRef<Set<string>>(new Set());
 
@@ -38,15 +40,37 @@ export function WikiLinkExistencePlugin() {
     const rootElement = editor.getRootElement();
     if (!rootElement) return;
 
+    // A registry change alters which links are checked at all, so a result
+    // cached for the old registry is stale (ADR-223).
+    lastCheckedRef.current.clear();
+
     const checkWikiLinks = async () => {
       // Find all wiki-link elements, split into plain (file-only) and
       // block-scoped (carrying data-block-id) groups.
       const wikiLinks = rootElement.querySelectorAll('a[data-wiki-link="true"]');
       if (wikiLinks.length === 0) return;
 
+      // Registered inline references (ADR-223) are host entities, not notes:
+      // they are never existence-checked, and never flagged as broken.
+      const isReference = (link: Element) =>
+        matchInlineReference(
+          {
+            url: link.getAttribute('data-wiki-target'),
+            blockId: link.getAttribute('data-block-id'),
+          },
+          inlineReferences,
+        ) !== null;
+
+      // Registering a prefix must un-flag links that were already marked broken,
+      // even when nothing else is left to check.
+      wikiLinks.forEach((link) => {
+        if (isReference(link)) link.classList.remove('editor-link-broken');
+      });
+
       const plainTargets = new Set<string>();
       const blockRefs = new Set<string>();
       wikiLinks.forEach((link) => {
+        if (isReference(link)) return;
         const target = link.getAttribute('data-wiki-target');
         if (!target) return;
         const blockId = link.getAttribute('data-block-id');
@@ -72,6 +96,10 @@ export function WikiLinkExistencePlugin() {
 
         // Update CSS classes on wiki-links
         wikiLinks.forEach((link) => {
+          if (isReference(link)) {
+            link.classList.remove('editor-link-broken');
+            return;
+          }
           const target = link.getAttribute('data-wiki-target');
           if (!target) return;
           const blockId = link.getAttribute('data-block-id');
@@ -114,7 +142,7 @@ export function WikiLinkExistencePlugin() {
         clearTimeout(checkTimeoutRef.current);
       }
     };
-  }, [editor, resolveWikiLinks, resolveTransclusion]);
+  }, [editor, resolveWikiLinks, resolveTransclusion, inlineReferences]);
 
   return null;
 }
