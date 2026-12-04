@@ -90,9 +90,13 @@ describe('inline reference chip inside a transclusion', () => {
       resolveTransclusion: content('[[work:wi-gone]]'),
       inlineReferences: [reg({ resolve: () => ({ state: 'unresolved' }) })],
     });
-    await waitFor(() => expect(container.querySelector('.editor-inline-ref-chip')).not.toBeNull());
+    // The chip first renders in its loading state; wait for the final one.
+    await waitFor(() =>
+      expect(
+        container.querySelector('.editor-inline-ref-chip')?.getAttribute('data-ref-state'),
+      ).toBe('unresolved'),
+    );
     const chip = container.querySelector('.editor-inline-ref-chip')!;
-    expect(chip.getAttribute('data-ref-state')).toBe('unresolved');
     expect(chip.textContent).toBe('wi-gone');
   });
 
