@@ -57,5 +57,6 @@ export function resolveHostServices(
     onScrollToAnchor: services?.onScrollToAnchor,
     corrections: services?.corrections,
     resolveTransclusion: services?.resolveTransclusion,
+    inlineReferences: services?.inlineReferences,
   }
 }

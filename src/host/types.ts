@@ -59,6 +59,44 @@ export interface CorrectionHostServices {
   applyCorrections(): Promise<boolean>
 }
 
+/**
+ * The outcome of resolving one inline reference id (ADR-223).
+ *
+ * `state` is the only field the package interprets. `label` and `status` are
+ * opaque display strings supplied by the host — the package attaches no
+ * meaning to either (ADR-075).
+ */
+export interface InlineReferenceResolution {
+  state: 'resolved' | 'unresolved'
+  /** Display label. Ignored when `state` is `'unresolved'` (the chip shows the id). */
+  label?: string
+  /** Optional status text shown beside the label. Opaque to the package. */
+  status?: string
+}
+
+/**
+ * A host-registered inline reference type (ADR-223).
+ *
+ * A wikilink whose target is `<prefix>:<id>` renders as a live chip instead of
+ * a link to a note. The stored form stays an ordinary wikilink.
+ */
+export interface InlineReferenceRegistration {
+  /**
+   * Exact, case-sensitive prefix: the text before the first `:` in the
+   * wikilink target. Must be non-empty and contain neither `:` nor whitespace.
+   */
+  prefix: string
+  /** Resolve an id to its display data. May be synchronous or asynchronous. */
+  resolve(id: string): InlineReferenceResolution | Promise<InlineReferenceResolution>
+  /**
+   * Optional live updates for one id. Returns an unsubscribe function, which
+   * the editor calls when the chip is removed, unmounted or re-resolved.
+   */
+  subscribe?(id: string, onChange: (resolution: InlineReferenceResolution) => void): () => void
+  /** Called with the id when the user clicks the chip. */
+  onClick(id: string): void
+}
+
 /** Everything the package may ask of its host. */
 export interface EditorHostServices {
   /** Host message channel (Electron IPC in liminis-app). */
@@ -89,6 +127,13 @@ export interface EditorHostServices {
    * "unresolved" placeholder rather than throwing (FR-008).
    */
   resolveTransclusion?: (file: string, blockId: string) => Promise<string | null>
+  /**
+   * Inline reference types (ADR-223). Absent (the default) means the feature
+   * is off and every wikilink behaves as an ordinary note link. Read by
+   * identity: change the registry by passing a new `services` object, and
+   * memoize that object so chips are not re-resolved on every render.
+   */
+  inlineReferences?: readonly InlineReferenceRegistration[]
 }
 
 /** `EditorHostServices` with every member resolved to a concrete implementation. */
@@ -97,5 +142,9 @@ export type ResolvedEditorHostServices = Required<
 > &
   Pick<
     EditorHostServices,
-    'resolveWikiLinks' | 'onScrollToAnchor' | 'corrections' | 'resolveTransclusion'
+    | 'resolveWikiLinks'
+    | 'onScrollToAnchor'
+    | 'corrections'
+    | 'resolveTransclusion'
+    | 'inlineReferences'
   >

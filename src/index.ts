@@ -26,6 +26,8 @@ export type {
   EditorHostServices,
   EditorLogger,
   EditorLoggerFactory,
+  InlineReferenceRegistration,
+  InlineReferenceResolution,
   ResolvedEditorHostServices,
 } from './host/types'
 
