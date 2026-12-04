@@ -506,11 +506,17 @@ function canCarryHoistedTokens(parent: LexicalNode | null): boolean {
  * a `BlockAnchorNode` inline rather than letting it fall to the block
  * dispatcher — see the `$isBlockAnchorNode` branch there — and a hoisted
  * boundary onto one genuinely does reach the output.
+ *
+ * Block transclusions are the other (#222): an annotation on an embed is a
+ * mark wrapping the `TransclusionNode`, so `- ![[file#^id]]` (the shape of a
+ * task block) needs the token to reach the output or capture silently returns
+ * no anchor. `convertListItemNode` therefore keeps a `TransclusionNode` inline
+ * too.
  */
 function hoistedTokenReachesOutput(node: LexicalNode): boolean {
   let parent = node.getParent();
   while (parent && $isMarkNode(parent)) parent = parent.getParent();
-  return $isListItemNode(parent) ? ($isLinkNode(node) || $isBlockAnchorNode(node)) : true;
+  return $isListItemNode(parent) ? ($isLinkNode(node) || $isBlockAnchorNode(node) || $isTransclusionNode(node)) : true;
 }
 
 /**
@@ -1160,6 +1166,18 @@ function convertListItemNode(node: ListItemNode, _ordered: boolean, spread: bool
       inlineChildren.push(
         ...hoistedTokenNodesFor(child, 'before'),
         anchorContent,
+        ...hoistedTokenNodesFor(child, 'after'),
+      );
+    } else if ($isTransclusionNode(child)) {
+      // A block transclusion directly under a list item (#222) stays inline,
+      // like the block anchor above, so a mark around it can emit its sentinel
+      // tokens: the block dispatcher below would wrap it in a paragraph of its
+      // own, which has no phrasing slot for a hoisted token. A transclusion
+      // carries no format bits, so there is no wrapper to apply.
+      flushTextRun();
+      inlineChildren.push(
+        ...hoistedTokenNodesFor(child, 'before'),
+        convertTransclusionNode(child) as unknown as PhrasingContent,
         ...hoistedTokenNodesFor(child, 'after'),
       );
     } else {

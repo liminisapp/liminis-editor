@@ -17,6 +17,27 @@ follows [Semantic Versioning](https://semver.org/).
   transclusion was targeted (`TransclusionTarget`). Hosts that pass neither see
   no change to text-selection menus. Annotation kinds other than `correction`
   are not offered on transclusions. See ADR-219.
+- **Annotations can now be created on block transclusions.** Every configured
+  `contextMenu` annotation kind is offered when the context menu opens on a
+  transclusion, in all four states (resolved, unresolved, circular,
+  depth-exceeded), and choosing one calls `onCreateAnnotation` with an anchor on
+  the embed's reference in the host document (`targetText` is the raw
+  `![[file#^id]]`; nothing from the source document). The marker re-places on the
+  same embed after save and reload, shows as an outline around the embed, and
+  works with `activeAnnotationId` and `scrollToAnnotation`. The ADR-219
+  restriction is lifted; `correction` is unchanged (legacy panel, resolved only).
+  The same fix keeps `- ![[file#^id]]` list items annotatable. See ADR-222 and
+  `docs/annotations.md#embed-annotations`.
+
+  **For consumers — nothing breaking.** `ANCHOR_SCHEMA`, `Anchor` and
+  `AnchorFields` are **unchanged**, and anchors persisted before this change load
+  and place as before; an embed annotation is an ordinary anchor whose
+  `targetText` is exactly one embed reference, so older consumers parse it
+  without loss. `OPEN_ANNOTATION_COMPOSER_COMMAND`'s payload gains an optional
+  `nodeKey` (additive). Hosts using fuzzy `resolveAnchors` re-attachment should
+  know a changed block id can re-attach to a different embed; the editor's own
+  placement is exact-string. Cut-and-paste of an annotated embed drops its marker
+  until reload.
 
 ## 0.8.1 — 2026-11-19
 

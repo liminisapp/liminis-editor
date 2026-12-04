@@ -88,6 +88,24 @@ function CommandRecorder({ seen }: { seen: string[] }) {
   return null
 }
 
+/** Records the full command payload (kind and optional nodeKey), not only the kind. */
+function PayloadRecorder({ seen }: { seen: { kind: string; nodeKey?: string }[] }) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(
+    () =>
+      editor.registerCommand(
+        OPEN_ANNOTATION_COMPOSER_COMMAND,
+        (payload) => {
+          seen.push(payload)
+          return true
+        },
+        COMMAND_PRIORITY_CRITICAL,
+      ),
+    [editor, seen],
+  )
+  return null
+}
+
 interface MountOptions {
   raw?: string | null
   resolver?: boolean
@@ -360,7 +378,9 @@ describe('transclusion context menu — built-in items (FR-009..FR-012)', () => 
     expect(seen).toEqual([])
   })
 
-  it('does not offer other annotation kinds on a transclusion', async () => {
+  // Replaces "does not offer other annotation kinds on a transclusion", which
+  // pinned the ADR-219 restriction that #222 lifted.
+  it('offers other annotation kinds on a transclusion alongside correction', async () => {
     const { wrapper, rightClick, queryByText } = await mount({
       affordances: [
         { kind: 'correction', label: 'Correction…' },
@@ -369,7 +389,7 @@ describe('transclusion context menu — built-in items (FR-009..FR-012)', () => 
     })
     rightClick(wrapper)
     expect(queryByText('Correction…')).not.toBeNull()
-    expect(queryByText('Comment…')).toBeNull()
+    expect(queryByText('Comment…')).not.toBeNull()
   })
 
   it('offers neither correction nor chat on an unresolved target', async () => {
@@ -415,5 +435,114 @@ describe('transclusion context menu — built-in items (FR-009..FR-012)', () => 
       fireEvent.keyDown(document, { key: 'Escape' })
     })
     expect(queryByText('Chat about this…')).toBeNull()
+  })
+})
+
+describe('transclusion context menu — annotation kinds on an embed (#222)', () => {
+  const KINDS = [
+    { kind: 'comment', label: 'Comment…' },
+    { kind: 'flag', label: 'Flag…' },
+  ]
+  type Payload = { kind: string; nodeKey?: string }
+
+  it.each(['resolved', 'unresolved', 'circular', 'depth-exceeded'] as const)(
+    'offers every configured kind on a %s transclusion, and each dispatches once with the embed key',
+    async (state) => {
+      const seen: Payload[] = []
+      const { wrapper, rightClick, getByText, queryByText, harness } = await mount({
+        raw: state === 'unresolved' ? null : undefined,
+        affordances: KINDS,
+        extra: <PayloadRecorder seen={seen} />,
+      })
+      if (state === 'circular' || state === 'depth-exceeded') {
+        act(() => {
+          setTransclusionSnapshot(harness.editor.current!, harness.nodeKey.current, { kind: state })
+        })
+      }
+      expect(rightClick(wrapper)).toBe(true)
+      for (const { label } of KINDS) expect(queryByText(label)).not.toBeNull()
+
+      act(() => {
+        fireEvent.click(getByText('Flag…'))
+      })
+      expect(seen).toEqual([{ kind: 'flag', nodeKey: harness.nodeKey.current }])
+    },
+  )
+
+  it('opens the menu on an unresolved embed with no host items when a kind is configured', async () => {
+    const { wrapper, rightClick, queryByText } = await mount({ raw: null, affordances: KINDS })
+    expect(rightClick(wrapper)).toBe(true)
+    expect(queryByText('Comment…')).not.toBeNull()
+    expect(queryByText('Chat about this…')).toBeNull()
+  })
+
+  it('still leaves the native menu alone on an unresolved embed when only correction is configured', async () => {
+    const { wrapper, rightClick } = await mount({ raw: null, affordances: [{ kind: 'correction', label: 'Correction…' }] })
+    expect(rightClick(wrapper)).toBe(false)
+  })
+
+  it('ignores a text selection elsewhere: the dispatched payload targets the embed', async () => {
+    const seen: Payload[] = []
+    const { wrapper, rightClick, getByText, harness } = await mount({
+      withSelection: true,
+      affordances: KINDS,
+      extra: <PayloadRecorder seen={seen} />,
+    })
+    rightClick(wrapper)
+    act(() => {
+      fireEvent.click(getByText('Comment…'))
+    })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].nodeKey).toBe(harness.nodeKey.current)
+  })
+
+  it('shows correction once and dispatches no command for it, in the resolved state only', async () => {
+    const seen: Payload[] = []
+    const { wrapper, rightClick, getAllByText, getByText } = await mount({
+      affordances: [{ kind: 'correction', label: 'Correction…' }, ...KINDS],
+      extra: <PayloadRecorder seen={seen} />,
+    })
+    rightClick(wrapper)
+    expect(getAllByText('Correction…')).toHaveLength(1)
+    act(() => {
+      fireEvent.click(getByText('Correction…'))
+    })
+    expect(seen).toEqual([])
+    expect(useCorrectionStore.getState().isOpen).toBe(true)
+  })
+
+  it('hides correction on a non-resolved embed but still offers the other kinds', async () => {
+    const { wrapper, rightClick, queryByText } = await mount({
+      raw: null,
+      affordances: [{ kind: 'correction', label: 'Correction…' }, ...KINDS],
+    })
+    rightClick(wrapper)
+    expect(queryByText('Correction…')).toBeNull()
+    expect(queryByText('Comment…')).not.toBeNull()
+  })
+
+  it('keeps chat, then kinds, in one group above the host items', async () => {
+    const { wrapper, rightClick, container } = await mount({ affordances: KINDS, items: [hostItem()] })
+    rightClick(wrapper)
+    const labels = [...container.ownerDocument.querySelectorAll('button')].map((b) => b.textContent)
+    expect(labels).toEqual(['Chat about this…', 'Comment…', 'Flag…', 'Turn into work item'])
+    expect(container.ownerDocument.querySelectorAll('hr')).toHaveLength(1)
+  })
+
+  it('leaves the text-selection menu unchanged: kinds dispatch without a nodeKey', async () => {
+    const seen: Payload[] = []
+    const { container, getByText } = await mount({
+      withSelection: true,
+      affordances: KINDS,
+      extra: <PayloadRecorder seen={seen} />,
+    })
+    const root = container.querySelector('[contenteditable="true"]')!
+    act(() => {
+      fireEvent.contextMenu(root, { clientX: 1, clientY: 2 })
+    })
+    act(() => {
+      fireEvent.click(getByText('Comment…'))
+    })
+    expect(seen).toEqual([{ kind: 'comment' }])
   })
 })

@@ -66,11 +66,19 @@ interface TransclusionContextMenuItem {
   shown when the block type is unknown (unresolved, circular, depth-exceeded, or
   not yet resolved).
 - Menu order: built-in items, a divider, then your items.
-- Built-in items on a transclusion: **Chat about this…** (when
-  `onSelectionContextMenu` is set and the block is resolved with text) and the
+- Built-in items on a transclusion, in order: **Chat about this…** (when
+  `onSelectionContextMenu` is set and the block is resolved with text); the
   `correction` kind's entry (when configured and resolved; it opens the legacy
-  correction panel with the transcluded text). Other annotation kinds are **not**
-  offered on a transclusion — see `docs/annotations.md`.
+  correction panel with the transcluded text and creates no annotation); then
+  every other configured `contextMenu` annotation kind, **in every state**
+  (resolved, unresolved, circular, depth-exceeded). Choosing one creates an
+  annotation anchored on the embed in the host document, through your
+  `onCreateAnnotation` — see [Embed annotations](annotations.md#embed-annotations).
+  A text selection elsewhere in the document is ignored. `correction` is offered
+  only on resolved transclusions and never twice.
+- The command behind this, `OPEN_ANNOTATION_COMPOSER_COMMAND`, takes
+  `{ kind: string; nodeKey?: string }`. `nodeKey` is optional and additive: with
+  it the command targets that transclusion node instead of the text selection.
 - If nothing would be shown, the editor does not suppress the native menu.
 - `target` reflects the state the transclusion last rendered, which can be up to
   300 ms behind an edit to the source block. A right-click before the first

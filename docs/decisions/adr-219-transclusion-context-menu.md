@@ -98,3 +98,14 @@ provide the extension point while staying unaware of work items.
 
 - Issue #219; ADR-119 (block transclusion), ADR-192 (source badge), ADR-077
   (contextMenu-surfaced annotation kinds), ADR-075 (curated export surface)
+
+> **Amended 2026-12-04 — annotation kinds are now offered on transclusions
+> ("What this costs", first bullet, no longer holds).** #222 (ADR-222) extended
+> the command payload with an optional `nodeKey`, taught the mapper's
+> `OffsetSpan` output and reload placement to map a reference onto a
+> `TransclusionNode`, and anchors the annotation on the embed's reference in the
+> host document with no change to `ANCHOR_SCHEMA`. Every configured `contextMenu`
+> kind is now offered in all four states (resolved, unresolved, circular,
+> depth-exceeded). Decision 5's `correction` behaviour stands unchanged: legacy
+> panel only, resolved only, no command dispatched. The reasons for not
+> dispatching are still the ones above, plus the ADR-077 double-fire caveat.
