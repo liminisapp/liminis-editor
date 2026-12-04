@@ -18,6 +18,20 @@ follows [Semantic Versioning](https://semver.org/).
   no change to text-selection menus. Annotation kinds other than `correction`
   are not offered on transclusions. See ADR-219.
 
+- **Hosts can register inline reference types: `[[prefix:id]]` wikilinks
+  render as live chips.** A new optional `EditorHostServices.inlineReferences`
+  member takes `{ prefix, resolve, subscribe?, onClick }` registrations. A
+  wikilink whose target is `<registered-prefix>:<id>` renders as an inline chip
+  showing the host-resolved label and optional status (with loading and
+  unresolved states, and live updates from `subscribe`), also inside block
+  transclusions. Clicking it calls the host's `onClick(id)` — no file
+  navigation — and the existence check no longer flags it. The stored form is
+  still an ordinary wikilink, so documents round-trip byte for byte. New public
+  types: `InlineReferenceRegistration`, `InlineReferenceResolution`. A host that
+  registers nothing sees no change. While a prefix is registered it shadows a
+  note literally named `prefix:…`. See ADR-223 and "Inline reference chips" in
+  `docs/editor-api.md`.
+
 ## 0.8.1 — 2026-11-19
 
 ### Internal
