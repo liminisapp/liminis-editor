@@ -47,8 +47,9 @@ import {
   FrontmatterNode,
   DefinitionListNode,
   $getCurrentWikiSource,
+  $wikiLinkSnapshot,
 } from '../editor/nodes';
-import type { CustomLinkNode } from '../editor/nodes';
+import type { CustomLinkNode, WikiLinkSource } from '../editor/nodes';
 import type {
   Root,
   Content,
@@ -2137,7 +2138,35 @@ export function formatAliasWithMarkers(text: string, format: number): string {
   return result;
 }
 
-function convertLinkNode(node: ElementNode): Link | WikiLinkMdast {
+
+/**
+ * A URL that points outside the vault: a `scheme://` or protocol-relative URL,
+ * or one of the well-known non-reference schemes. A `prefix:id` reference
+ * (`work:wi-x`, `work:a.json`) is deliberately not matched — it reads like a
+ * scheme but names a vault entity, so it stays a wikilink target (#227).
+ */
+const OUTSIDE_URL_RE =
+  /^(?:[a-z][a-z0-9+.-]*:\/\/|\/\/|(?:mailto|tel|sms|data|javascript|blob|about|file|ftp|geo|news|urn|magnet):)/i;
+
+function isOutsideUrl(url: string): boolean {
+  return OUTSIDE_URL_RE.test(url);
+}
+
+/**
+ * Wikilink target for an edited link whose URL changed: the inverse of
+ * `wikiLinkTargetToUrl`, except that a `.md` suffix is kept only when the
+ * originally written target had one (`[[Note.md]]` stays `.md`, `[[Note]]`
+ * does not gain one).
+ */
+function deriveEditedWikiTarget(url: string, source: WikiLinkSource): string {
+  const keepMd = /\.md(?:#|$)/.test(source.target);
+  if (url.startsWith('#') || keepMd) return url;
+  if (url.includes('.md#')) return url.replace('.md#', '#');
+  if (url.endsWith('.md')) return url.slice(0, -3);
+  return url;
+}
+
+function convertLinkNode(node: ElementNode): Link | Image | WikiLinkMdast {
   const linkNode = node as unknown as {
     getURL: () => string;
     getTitle: () => string | null;
@@ -2214,9 +2243,13 @@ function convertLinkNode(node: ElementNode): Link | WikiLinkMdast {
   // and the `!` of an embed marker — without consulting `isWikiLinkUrl`, so a
   // link to `data.json` or `image.png` is not rewritten as a markdown link or
   // autolink. Independent of `wikiLinkPromotionMode`, like every genuine
-  // wikilink (#951). An edited link has a stale record, `$getCurrentWikiSource`
-  // returns null, and the derivation below runs unchanged.
-  if (isGenuineWikiLink && !linkNode.getTitle()) {
+  // wikilink (#951). An edited link has a stale snapshot, so
+  // `$getCurrentWikiSource` returns null; it then stays a wikilink, rebuilt
+  // from the link's current state (`editedSource` below, ADR-227).
+  const recorded = isGenuineWikiLink && !linkNode.getTitle()
+    ? (node as unknown as CustomLinkNode).getWikiSource()
+    : null;
+  if (recorded) {
     const source = $getCurrentWikiSource(node as unknown as CustomLinkNode);
     if (source) {
       const data: NonNullable<WikiLinkMdast['data']> = {};
@@ -2251,11 +2284,33 @@ function convertLinkNode(node: ElementNode): Link | WikiLinkMdast {
     }
   }
 
-  if ((wikiLinkPromotionMode === 'promote' || isGenuineWikiLink) && isWikiLinkUrl(url) && !linkNode.getTitle()) {
+  // A link that has a record but whose snapshot no longer matches was edited.
+  // It stays a wikilink and keeps its embed marker; only an URL that now points
+  // outside the vault turns it into a markdown link (an embed becomes an image,
+  // so it still embeds). ADR-227.
+  const editedSource = recorded;
+  if (editedSource && isOutsideUrl(url)) {
+    if (editedSource.embed) {
+      return { type: 'image', url, alt: node.getTextContent(), title: null };
+    }
+    return {
+      type: 'link',
+      url,
+      title: null,
+      children: children.length > 0 ? children : [{ type: 'text', value: '' }],
+    };
+  }
+
+  if (
+    editedSource ||
+    ((wikiLinkPromotionMode === 'promote' || isGenuineWikiLink) && isWikiLinkUrl(url) && !linkNode.getTitle())
+  ) {
     // Convert URL back to wiki-link target
     let target: string;
 
-    if (url.startsWith('#')) {
+    if (editedSource) {
+      target = url === editedSource.url ? editedSource.target : deriveEditedWikiTarget(url, editedSource);
+    } else if (url.startsWith('#')) {
       // Anchor-only: #anchor → #anchor
       target = url;
     } else if (url.includes('.md#')) {
@@ -2322,7 +2377,21 @@ function convertLinkNode(node: ElementNode): Link | WikiLinkMdast {
     const aliasState = (node as any).getWikiAliasState?.() ?? null;
 
     const data: any = {};
-    if (hasAlias) {
+    // Text and formatting untouched (only the URL or block id changed): the
+    // alias is exactly what was written, so `[[data.json]]` re-pointed at
+    // `other.json` becomes `[[other.json]]`, not `[[other.json|data.json]]`.
+    const now = editedSource ? $wikiLinkSnapshot(node as unknown as CustomLinkNode) : null;
+    if (editedSource && now && now.text === editedSource.text && now.formats === editedSource.formats) {
+      if (editedSource.alias === undefined) {
+        data._noAlias = true;
+      } else if (editedSource.alias === '') {
+        data._aliasWritten = true;
+        data._emptyAlias = true;
+      } else {
+        data._aliasWritten = true;
+        data.alias = aliasText !== displayText ? formatAliasWithMarkers(aliasText, textFormat) : editedSource.alias;
+      }
+    } else if (hasAlias) {
       // Format the alias with markers if the text has formatting
       data.alias = formatAliasWithMarkers(aliasText, textFormat);
     } else if (textFormat !== 0 && displayText) {
@@ -2342,6 +2411,8 @@ function convertLinkNode(node: ElementNode): Link | WikiLinkMdast {
     if (blockId) {
       data.blockId = blockId;
     }
+
+    if (editedSource?.embed) data._embed = true;
 
     return {
       type: 'wikiLink',

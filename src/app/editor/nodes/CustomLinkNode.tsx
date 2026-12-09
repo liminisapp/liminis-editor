@@ -9,7 +9,8 @@ import { $isElementNode, $isTextNode, DOMConversionMap, DOMConversionOutput, Edi
  * wikilink is re-emitted from it byte-for-byte, independent of the shape of
  * the derived `url`. The second group is the *snapshot* used to decide, at
  * export, whether the user has since edited the link (any difference means the
- * record is stale and is ignored — "an edited link is re-derived", ADR-227).
+ * record is stale and is not reused verbatim — the link is rebuilt from its
+ * current state but stays a wikilink, and keeps its embed marker, ADR-227).
  *
  * Absent (`null`) on a link that was not imported from `[[…]]` syntax, and on
  * state saved before this field existed — both take the derivation path.
@@ -383,8 +384,8 @@ export function $wikiLinkSnapshot(link: CustomLinkNode): Pick<WikiLinkSource, 'u
  * The link's original wikilink text record, or `null` when there is none or it
  * is stale. Stale means the user changed the link since it was recorded — its
  * URL, visible text, text formatting or block id no longer match the snapshot
- * — in which case the record must not be reused and export re-derives the
- * link from its current state (ADR-227, FR-006).
+ * — in which case the record must not be reused verbatim; export rebuilds the
+ * wikilink from its current state, keeping the embed marker (ADR-227, FR-006).
  */
 export function $getCurrentWikiSource(link: CustomLinkNode): WikiLinkSource | null {
   const source = link.getWikiSource();

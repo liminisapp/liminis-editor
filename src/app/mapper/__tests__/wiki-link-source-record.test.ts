@@ -98,46 +98,84 @@ describe('navigation is unchanged (FR-007)', () => {
   });
 });
 
-describe('an edited link is re-derived (FR-006, ADR-227)', () => {
+const editText = (value: string) => (l: CustomLinkNode) => {
+  const text = l.getFirstChild();
+  if ($isTextNode(text)) text.setTextContent(value);
+};
+const toggleBold = (l: CustomLinkNode) => {
+  const text = l.getFirstChild();
+  if ($isTextNode(text)) text.toggleFormat('bold');
+};
+
+describe('an edited wikilink stays a wikilink (FR-006, ADR-227)', () => {
   it('uses the recorded text when nothing changed', () => {
     expect(exportAfter('[[Note.md]]\n', () => {})).toBe('[[Note.md]]\n');
   });
 
-  it('re-derives after the URL changes', () => {
-    const out = exportAfter('[[Note.md]]\n', (l) => l.setURL('Other.md'));
-    expect(out).toBe('[[Other|Note.md]]\n');
+  it('keeps the .md suffix only if the original target had one', () => {
+    expect(exportAfter('[[Note.md]]\n', (l) => l.setURL('Other.md'))).toBe('[[Other.md]]\n');
+    expect(exportAfter('[[Note]]\n', (l) => l.setURL('Other.md'))).toBe('[[Other]]\n');
   });
 
-  it('re-derives after the visible text is edited', () => {
-    const out = exportAfter('[[data.json]]\n', (l) => {
-      const text = l.getFirstChild();
-      if ($isTextNode(text)) text.setTextContent('renamed');
-    });
-    expect(out).toBe('[renamed](data.json)\n');
+  it('a URL change to another vault file keeps the wikilink form', () => {
+    expect(exportAfter('[[data.json]]\n', (l) => l.setURL('other.json'))).toBe('[[other.json]]\n');
   });
 
-  it('re-derives after the text format changes', () => {
-    const out = exportAfter('[[Note]]\n', (l) => {
-      const text = l.getFirstChild();
-      if ($isTextNode(text)) text.toggleFormat('bold');
-    });
-    expect(out).toBe('[[Note|**Note**]]\n');
+  it('a URL change keeps a written alias', () => {
+    expect(exportAfter('[[data.json|My data]]\n', (l) => l.setURL('other.json'))).toBe(
+      '[[other.json|My data]]\n',
+    );
   });
 
-  it('re-derives after the block id changes', () => {
+  it('a text edit adds an alias', () => {
+    expect(exportAfter('[[data.json]]\n', editText('My data'))).toBe('[[data.json|My data]]\n');
+  });
+
+  it('a text edit that restores the target writes no alias', () => {
+    expect(exportAfter('[[data.json|My data]]\n', editText('data.json'))).toBe('[[data.json]]\n');
+  });
+
+  it('a format change writes the formatting into the alias', () => {
+    expect(exportAfter('[[Note]]\n', toggleBold)).toBe('[[Note|**Note**]]\n');
+  });
+
+  it('a block id change uses the current block id', () => {
     const out = exportAfter('[[Note.md#^b1]]\n', (l) => l.setBlockId('b2'));
-    expect(out).not.toContain('b1');
-    expect(out).toContain('b2');
+    expect(out).toBe('[[Note.md#^b2]]\n');
   });
 
-  it('does not reuse the record once the URL is edited, even if the text still matches', () => {
-    const out = exportAfter('[[data.json|My data]]\n', (l) => l.setURL('other.json'));
-    expect(out).toBe('[My data](other.json)\n');
+  it('the block id survives a text edit', () => {
+    expect(exportAfter('[[data.json#^b1]]\n', editText('My data'))).toBe('[[data.json#^b1|My data]]\n');
   });
 
-  it('an edited embed-marked link loses its `!`', () => {
-    const out = exportAfter('![[image.png]]\n', (l) => l.setURL('other.png'));
-    expect(out).not.toContain('![[');
+  it('a link to a prefix: reference stays a wikilink after an edit', () => {
+    expect(exportAfter('[[work:a.json]]\n', editText('A'))).toBe('[[work:a.json|A]]\n');
+  });
+
+  it('falls back to a markdown link only for an outside URL', () => {
+    expect(exportAfter('[[data.json]]\n', (l) => l.setURL('https://example.com/x'))).toBe(
+      '[data.json](https://example.com/x)\n',
+    );
+  });
+});
+
+describe('an embed keeps its `!` through every edit (ADR-227)', () => {
+  it('survives a text edit', () => {
+    expect(exportAfter('![[image.png]]\n', editText('a picture'))).toBe('![[image.png|a picture]]\n');
+  });
+
+  it('survives a bold toggle', () => {
+    expect(exportAfter('![[image.png]]\n', toggleBold)).toBe('![[image.png|**image.png**]]\n');
+  });
+
+  it('survives a URL change to another vault file', () => {
+    expect(exportAfter('![[image.png]]\n', (l) => l.setURL('other.png'))).toBe('![[other.png]]\n');
+  });
+
+  it('becomes an image, still embedding, when the URL goes outside the vault', () => {
+    expect(exportAfter('![[image.png]]\n', (l) => l.setURL('https://example.com/a.png'))).toBe(
+      '![image.png](https://example.com/a.png)\n',
+    );
   });
 });
 

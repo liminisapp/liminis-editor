@@ -64,9 +64,11 @@ follows [Semantic Versioning](https://semver.org/).
   `[[Note|Note.md]]`. An unedited wikilink is now saved exactly as written:
   target, `.md` suffix, block id, and alias (including `[[a|a]]` and `[[a|]]`).
   Navigation, existence checks and inline reference chips are unchanged. A link
-  you edit in the editor (its address, text, formatting or block id) is saved
-  from the edited link as before, so it can differ from its original spelling;
-  see ADR-227. Saved editor state gains an optional `wikiSource` field on link
+  you edit in the editor (its address, text, formatting or block id) stays a
+  wikilink and is saved from its current state, so it can differ from its
+  original spelling; an embed keeps its `!` through any edit. Only a URL changed
+  to an outside address (`https:`, `mailto:`, …) turns it into a markdown link
+  (`![text](url)` for an embed). See ADR-227. Saved editor state gains an optional `wikiSource` field on link
   nodes; state without it loads and saves as before.
 - **`./markdown` consumers:** `parseMarkdown` now sets `data._aliasWritten` on a
   `wikiLink` that had an alias, and `data._embed` on a `![[file]]` with no

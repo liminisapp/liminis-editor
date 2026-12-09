@@ -518,12 +518,14 @@ fixture here is byte-identical to its input — none has an `.expected.md`:
 - **`off-mode-file-target`** (with an `.export-options.json` sidecar): under
   `wikiLinkPromotion: 'off'` a genuine wikilink is still re-emitted as written.
 
-What this does **not** cover, and ADR-227 records as a cost: once a link is *edited* in the
-editor (URL, text, formatting or block id), its recorded text is stale and it is re-derived
-by the old rules, which need not reproduce the original spelling. That is exercised in
-`wiki-link-source-record.test.ts`, not here, because a fixture is unedited by definition.
-A wikilink wrapped in emphasis (`*[[Note]]*`) also takes the derived path — the wrapper
-changes the link's text format, which counts as an edit — exactly as before this change.
+What this does **not** cover: once a link is *edited* in the editor (URL, text, formatting
+or block id), its recorded text is stale. It is then rebuilt from the link's current state
+but stays a wikilink and keeps the `!` of an embed; only a URL that moves outside the vault
+(`https:`, `mailto:`, …) turns it into a markdown link (an embed becomes `![text](url)`).
+That is exercised in `wiki-link-source-record.test.ts`, not here, because a fixture is
+unedited by definition. A wikilink wrapped in emphasis (`*[[Note]]*`) is also treated as
+edited — the wrapper changes the link's text format — and saves as `[[Note|*Note*]]`,
+exactly as before this change.
 
 ## The `951-no-wiki-link-promotion/` fixture group
 
