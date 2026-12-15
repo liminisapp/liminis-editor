@@ -215,12 +215,30 @@ describe('parseMarkdown', () => {
       expect(paragraph.children[2].value).toBe(' after')
     })
 
-    it('does not embed a whole-file transclusion with no #^id (FR-013)', () => {
+    it('does not embed a whole-file transclusion with no #^id, but records the marker (FR-013, #227)', () => {
       const result = parseMarkdown('![[notes.md]]')
+      const paragraph = result.root.children[0] as any
+      // Not a wikiEmbed, and no literal `!` text node: a single wikiLink
+      // carrying `data._embed`.
+      expect(paragraph.children.map((c: any) => c.type)).toEqual(['wikiLink'])
+      expect(paragraph.children[0].value).toBe('notes.md')
+      expect(paragraph.children[0].data._embed).toBe(true)
+    })
+
+    it('keeps surrounding text when recording the embed marker on a no-blockId link (#227)', () => {
+      const result = parseMarkdown('Text ![[image.png]] end.')
+      const paragraph = result.root.children[0] as any
+      expect(paragraph.children.map((c: any) => c.type)).toEqual(['text', 'wikiLink', 'text'])
+      expect(paragraph.children[0].value).toBe('Text ')
+      expect(paragraph.children[1].data._embed).toBe(true)
+    })
+
+    it('does not set _embed on an escaped \\![[file]] (#227)', () => {
+      const result = parseMarkdown('\\![[notes.md]]')
       const paragraph = result.root.children[0] as any
       expect(paragraph.children.map((c: any) => c.type)).toEqual(['text', 'wikiLink'])
       expect(paragraph.children[0].value).toBe('!')
-      expect(paragraph.children[1].value).toBe('notes.md')
+      expect(paragraph.children[1].data._embed).toBeUndefined()
     })
 
     it('leaves an explicitly escaped ! before a wiki-link alone', () => {
@@ -1215,5 +1233,29 @@ describe('type guards', () => {
       const paragraph = result.root.children[0] as any
       expect(isImage(paragraph.children[0])).toBe(true)
     })
+  })
+})
+
+describe('wiki-link _aliasWritten (#227)', () => {
+  const link = (md: string) => (parseMarkdown(md).root.children[0] as any).children[0]
+
+  it('is unset when no alias token was written', () => {
+    expect(link('[[a]]').data._aliasWritten).toBeUndefined()
+  })
+
+  it('is set for an alias distinct from the target', () => {
+    expect(link('[[a|b]]').data._aliasWritten).toBe(true)
+  })
+
+  it('is set for an alias equal to the target, which is otherwise indistinguishable from none', () => {
+    const l = link('[[a|a]]')
+    expect(l.data._aliasWritten).toBe(true)
+    expect(l.data.alias).toBe('a')
+  })
+
+  it('is set for an empty alias', () => {
+    const l = link('[[a|]]')
+    expect(l.data._aliasWritten).toBe(true)
+    expect(l.data._emptyAlias).toBe(true)
   })
 })

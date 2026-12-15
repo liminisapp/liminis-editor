@@ -53,6 +53,29 @@ follows [Semantic Versioning](https://semver.org/).
   note literally named `prefix:…`. See ADR-223 and "Inline reference chips" in
   `docs/editor-api.md`.
 
+### Fixed
+
+- **Wikilinks to files are no longer rewritten on save.** A `[[…]]` link whose
+  target has a file extension (`[[data.json]]`, `[[image.png]]`,
+  `[[folder/file.csv]]`, `[[data.json|My data]]`) was saved as an ordinary
+  markdown link — or as an autolink for `[[work:a.json]]` — every time the note
+  was opened and saved. `[[data.json#^b1]]` also lost its block id,
+  `![[image.png]]` became an escaped `\!` plus a link, and `[[Note.md]]` became
+  `[[Note|Note.md]]`. An unedited wikilink is now saved exactly as written:
+  target, `.md` suffix, block id, and alias (including `[[a|a]]` and `[[a|]]`).
+  Navigation, existence checks and inline reference chips are unchanged. A link
+  you edit in the editor (its address, text, formatting or block id) stays a
+  wikilink and is saved from its current state, so it can differ from its
+  original spelling; an embed keeps its `!` through any edit. Only a URL changed
+  to an outside address (`https:`, `mailto:`, …) turns it into a markdown link
+  (`![text](url)` for an embed). See ADR-227. Saved editor state gains an optional `wikiSource` field on link
+  nodes; state without it loads and saves as before.
+- **`./markdown` consumers:** `parseMarkdown` now sets `data._aliasWritten` on a
+  `wikiLink` that had an alias, and `data._embed` on a `![[file]]` with no
+  block id (previously a text `!` plus a link). `stringifyMarkdown` honours
+  both, so `[[a|a]]` and `![[file]]` round-trip byte for byte. The vendored
+  `wikiLinkToMarkdown` is unchanged.
+
 ## 0.8.1 — 2026-11-19
 
 ### Internal

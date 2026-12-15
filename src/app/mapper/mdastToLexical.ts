@@ -56,7 +56,9 @@ import {
   DefinitionListNode,
   CalloutType,
   CustomListItemNode,
+  $wikiLinkSnapshot,
 } from '../editor/nodes';
+import type { CustomLinkNode, WikiLinkSource } from '../editor/nodes';
 import { parseFormattedAlias } from '../editor/MarkdownShortcutsPlugin';
 import { $createTableNode, $createTableRowNode, $createTableCellNode, TableNode, TableRowNode, TableCellNode, TableCellHeaderStates } from '@lexical/table';
 import type { Root, Content, PhrasingContent, List, ListItem, Table, TableRow, TableCell, Heading, Paragraph, Blockquote, Code, Image, Link, Text, Strong, Emphasis, InlineCode, Delete, Html } from 'mdast';
@@ -438,7 +440,7 @@ function convertBlockNode(node: Content): LexicalBlockNode[] {
     case 'wikiLink': {
       // Wiki-links appearing at block level (shouldn't happen, but handle gracefully)
       // Wrap in a paragraph with a link
-      const wikiLink = node as unknown as { value: string; data?: { alias?: string; blockId?: string } };
+      const wikiLink = node as unknown as WikiLink;
       const target = wikiLink.value || '';
       const rawDisplayText = wikiLink.data?.alias || target;
       const url = wikiTargetToUrl(target);
@@ -456,6 +458,9 @@ function convertBlockNode(node: Content): LexicalBlockNode[] {
         textNode.toggleFormat(format);
       }
       link.append(textNode);
+      if (target) {
+        $recordWikiSource(link, wikiLink);
+      }
       paragraph.append(link);
       return [paragraph];
     }
@@ -1041,7 +1046,30 @@ interface WikiLink {
     alias?: string;
     permalink?: string;
     blockId?: string;
+    /** An alias token was present in the source, even one equal to the target (#227). */
+    _aliasWritten?: boolean;
+    _emptyAlias?: boolean;
+    /** Written as `![[…]]` without a block id (#227). */
+    _embed?: boolean;
   };
+}
+
+/**
+ * Record what the author wrote inside `[[…]]` on a link built from a `wikiLink`
+ * mdast node, so export can re-emit it byte-for-byte (#227). Must be called
+ * after the link's text children are appended — it snapshots the derived URL,
+ * text and formats that export compares against to detect a later edit.
+ */
+function $recordWikiSource(link: CustomLinkNode, wikiLink: WikiLink): void {
+  const data = wikiLink.data;
+  const source: WikiLinkSource = {
+    target: wikiLink.value,
+    ...(data?.blockId ? { blockId: data.blockId } : {}),
+    ...(data?._aliasWritten === true ? { alias: data._emptyAlias ? '' : (data.alias ?? '') } : {}),
+    ...(data?._embed === true ? { embed: true as const } : {}),
+    ...$wikiLinkSnapshot(link),
+  };
+  link.setWikiSource(source);
 }
 
 /**
@@ -1148,6 +1176,7 @@ function convertInlineNode(node: PhrasingContent): (TextNode | LinkNode | ImageN
         textNode.toggleFormat(format);
       }
       link.append(textNode);
+      $recordWikiSource(link, wikiLink);
       return [link];
     }
     case 'wikiEmbed': {
