@@ -104,14 +104,14 @@
   "dependencies": {
     "@liminis/diagrams": "^0.2.3",
     "@mathjax/src": "^4.1.1",
-    "lucide-react": "^1.80.0",
+    "lucide-react": "^1.96.0",
     "mdast-util-definition-list": "^2.0.1",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
     "mdast-util-gfm": "^3.1.0",
     "mdast-util-gfm-footnote": "^2.1.0",
     "mdast-util-math": "^3.0.0",
-    "mdast-util-to-markdown": "2.1.2",
+    "mdast-util-to-markdown": "2.2.6",
     "mermaid": "^12.3.0",
     "micromark-extension-definition-list": "^2.0.2",
     "micromark-extension-frontmatter": "^2.0.0",
@@ -122,7 +122,7 @@
     "prismjs": "^1.30.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@lexical/code": "^0.53.0",
