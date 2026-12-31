@@ -23,6 +23,10 @@ updates:
       # disagree, so this rule cannot hold the types behind the runtime.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Pinned to 2.1.2 on purpose until #157 is fixed; see
+      # "//mdast-util-to-markdown" in package.json.
+      - dependency-name: "mdast-util-to-markdown"
+        versions: [">=2.1.3"]
     commit-message:
       prefix: chore
       include: scope
@@ -66,9 +70,11 @@ updates:
         patterns: ["oxlint", "oxlint-tsgolint", "typescript"]
       runtime-non-major:
         dependency-type: production
+        exclude-patterns: ["lexical", "@lexical/*", "vitest", "@vitest/*", "oxlint", "oxlint-tsgolint", "typescript"]
         update-types: [minor, patch]
       dev-non-major:
         dependency-type: development
+        exclude-patterns: ["lexical", "@lexical/*", "vitest", "@vitest/*", "oxlint", "oxlint-tsgolint", "typescript"]
         update-types: [minor, patch]
       # Any other major: one PR per dependency, across every directory above.
       majors:

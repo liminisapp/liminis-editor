@@ -14,16 +14,23 @@
     "diagrams:check": "node scripts/render-diagrams.mjs --check"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "^7.3.10",
-    "@astrojs/react": "^7.1.4",
-    "@astrojs/starlight": "^0.43.1",
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/react": "^7.1.12",
+    "@astrojs/starlight": "^0.43.4",
     "@liminis/diagrams": "^0.2.3",
-    "astro": "^7.4.13",
+    "astro": "^7.5.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0"
+  },
+  "//pnpm.overrides": "Security floors for transitive packages (domutils, css-what). The Astro toolchain still asks for older majors, so Dependabot cannot raise them itself. Drop each one when the toolchain asks for a fixed version.",
+  "pnpm": {
+    "overrides": {
+      "domutils": "^4.1.0",
+      "css-what": "^8.1.0"
+    }
   }
 }
