@@ -27,7 +27,7 @@ import {
 import { SelectionContextMenuPlugin } from '../SelectionContextMenuPlugin'
 import { OPEN_ANNOTATION_COMPOSER_COMMAND } from '../annotationCommands'
 import { $createTransclusionNode } from '../nodes/TransclusionNode'
-import { setTransclusionSnapshot } from '../nodes/transclusion-registry'
+import { getTransclusionSnapshot, setTransclusionSnapshot } from '../nodes/transclusion-registry'
 import { useCorrectionStore } from '../../../stores/correctionStore'
 import { EditorHostProvider } from '../../../host/context'
 import { editorNodes } from '../../mapper/__tests__/roundtrip-test-utils'
@@ -159,12 +159,15 @@ async function mount(opts: MountOptions = {}) {
     </EditorHostProvider>,
   )
 
-  // Wait for the decorator to render and publish a non-loading state.
+  // Wait for the decorator to render and publish a non-loading state. The
+  // snapshot is published in an effect, so it can land after the DOM does, and
+  // the menu's built-in items do not appear without it.
   await waitFor(() => {
     const wrapper = utils.container.querySelector('.editor-transclusion')
     expect(wrapper).not.toBeNull()
     expect(wrapper!.querySelector('.editor-transclusion-loading')).toBeNull()
     expect(wrapper!.querySelector('.editor-transclusion-wrap')).not.toBeNull()
+    expect(getTransclusionSnapshot(harness.editor.current!, harness.nodeKey.current)).toBeDefined()
   })
 
   const wrapper = utils.container.querySelector<HTMLElement>('.editor-transclusion')!
